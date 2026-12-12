@@ -103,6 +103,24 @@ def show(task_id: str, root: Path = ROOT) -> dict:
     return suspect_summary(load(task_id, root), root)
 
 
+def generate_missing(task: dict, root: Path) -> None:
+    from .content import originals
+    vocabulary = None
+    task.pop('hint_errors', None)
+    for item in task.get('results', []):
+        try:
+            path = inside(root, item['result'])
+            if suspects.read_summary(path, root)['status'] == 'ready':
+                continue
+            result, = originals({'results': [item]}, root)
+            if vocabulary is None:
+                vocabulary = suspects.Vocabulary(root)
+            item['suspects'] = suspects.generate(path, result['source'], vocabulary, root)
+        except (ValueError, KeyError, TypeError, RuntimeError, OSError, ImportError) as exc:
+            task.setdefault('hint_errors', []).append({'id': item['id'], 'error': str(exc)})
+    suspect_summary(task, root)
+
+
 def recalculate_suspects(task_id: str, root: Path = ROOT) -> dict:
     from . import content
     with background.task_lock(task_id, root):
@@ -746,8 +764,8 @@ def _run(task_id: str, root: Path = ROOT, *, retry_evidence: str = "", anonymous
                 failure.get('stage') == 'cache' for failure in task['failures']) else 'failed'
         else:
             task["status"] = "awaiting_review"
-        if engine_for(task) == 'local':
-            suspect_summary(task, root)
+        if task['results']:
+            generate_missing(task, root)
         save(task, root)
         if task["status"] == "ready_to_publish":
             from .vault import publish

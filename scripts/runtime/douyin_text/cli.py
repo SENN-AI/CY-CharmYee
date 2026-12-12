@@ -10,7 +10,7 @@ from pathlib import Path
 
 from . import asr, credentials, media, vault, workflow, content, setup, review
 from . import creator_cli, onboarding, work, continuation, personal_vault_cli, subtitles, models, background, lexicon
-from . import quick, messages, selftest, search, decisions
+from . import quick, messages, selftest, search, decisions, proof
 from .common import ROOT, RESOURCE_ROOT, SKILL_ROOT, config
 
 
@@ -29,16 +29,21 @@ def doctor() -> dict:
                    (os.environ.get("DOUBAO_ASR_APP_ID") and os.environ.get("DOUBAO_ASR_ACCESS_KEY")) or
                    (ROOT / ".local/doubao.dpapi").is_file())
     cfg = config()
+    from export_sync import inspect
+    installation = inspect(ROOT, SKILL_ROOT)
+    local = cfg["asr_engine"] == "local"
     assistant = Path(cfg["assistant_root"]) if cfg.get("assistant_root") else None
     return {"status": "environment_ready" if all(checks.values()) else "environment_incomplete",
             "workspace": str(ROOT), "resource_root": str(RESOURCE_ROOT), "checks": checks,
-            "local_models": local_models,
+            "local_models": local_models, "installation": installation, "asr_engine": cfg["asr_engine"],
             "doubao_credentials_present": present, "doubao_api_status": "not_checked_by_doctor",
             "login_status": "not_checked_by_doctor", "vault_root": cfg.get("vault_root"),
             "native_vault_entry_present": bool(assistant and (assistant / "scripts/vault.py").is_file()),
             "entrypoint": str(SKILL_ROOT / "scripts/invoke.ps1"), "runtime_python": sys.executable,
-            "execution_route": {"mode": "bundled_local_engine", "asr_provider": "doubao_voice_api",
-                                "asr_endpoint": asr.ENDPOINT, "asr_module": str(Path(asr.__file__).resolve()),
+            "execution_route": {"mode": "bundled_local_engine", "asr_provider": "local" if local else "doubao_voice_api",
+                                "asr_endpoint": None if local else asr.ENDPOINT,
+                                "asr_module": str(Path(asr.__file__).resolve().with_name("local_asr.py") if local
+                                                  else Path(asr.__file__).resolve()),
                                 "browser_role": "douyin_login_and_media_acquisition_only",
                                 "acquisition": "anonymous_browser_then_public_share_then_existing_profile",
                                 "acquisition_headless": True, "computer_use_required": False,
@@ -52,6 +57,7 @@ def parser() -> argparse.ArgumentParser:
     root = messages.ArgumentParser(description="cy-charmyee：需求路由、原文留底、校对与口播、知识归档")
     sub = root.add_subparsers(dest="command", required=True)
     creator_cli.add_parser(sub)
+    proof.add_parser(sub)
     work.add_parser(sub)
     continuation.add_parser(sub)
     personal_vault_cli.add_parser(sub)
@@ -177,11 +183,14 @@ def parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     values = sys.argv[1:] if argv is None else argv
     command = values[0] if values else ''
+    args = None
     try:
         args = parser().parse_args(values)
         if args.command in {'creator', 'kb', 'decide'} and len(values) > 1:
             command = ' '.join(values[:2])
-        if args.command == 'models':
+        if args.command in {'prepare', 'finish'}:
+            result = proof.dispatch(args)
+        elif args.command == 'models':
             result = models.dispatch(args)
         elif args.command == 'lexicon':
             result = lexicon.dispatch(args)
@@ -276,10 +285,12 @@ def main(argv: list[str] | None = None) -> int:
                      for file, target, checksum in zip(args.page, args.target, args.expected_sha256)]
             result = vault.publish(args.task, pages=pages)
         # Recorded file paths are workspace-relative; name the workspace so they can be opened.
-        messages.emit_json(result, command=command, root=ROOT)
+        notice = '' if getattr(args, 'cached_only', False) else None
+        messages.emit_json(result, command=command, update_notice=notice, root=ROOT)
         return int(result.get("status") in {"incomplete", "failed", "publish_failed", "publication_unknown",
                                            "environment_incomplete"} or
-                   (args.command == 'quick' and result.get('status') in {'error', 'needs_scope'}))
+                   (args.command in {'quick', 'prepare'} and result.get('status') in {'error', 'needs_scope'}))
     except (ValueError, RuntimeError, OSError, KeyError) as exc:
-        messages.emit_json(messages.error_result(exc, command), command=command, root=ROOT)
+        notice = '' if getattr(args, 'cached_only', False) else None
+        messages.emit_json(messages.error_result(exc, command), command=command, update_notice=notice, root=ROOT)
         return 1

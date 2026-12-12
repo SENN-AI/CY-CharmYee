@@ -18,7 +18,7 @@ Skill 标识、文件夹与 `$cy-*` 调用采用宿主要求的小写；产品�
 
 已有用户首次迁移由 Agent 运行承意 1.6.0 包或对应源码的 `scripts/install.ps1`。这也适用于已经具备更新功能的旧品牌 1.1.0–1.5.0：旧版更新器固定校验旧产品 ID、包名和包内目录，不能通过旧 `update --apply` 直接安装新品牌包。后续已安装承意的版本继续使用正常的 `update --apply`。
 
-1. 从[官方 Release](https://github.com/ScarfaceAI/CY-CharmYee/releases/latest)取得承意安装 ZIP 与对应 SHA-256，校验后解压；先确认 `bundle.json` 中 `name=cy-charmyee`。
+1. 从[官方 Release](https://github.com/SENN-AI/CY-CharmYee/releases/latest)取得承意安装 ZIP 与对应 SHA-256，校验后解压；先确认 `bundle.json` 中 `name=cy-charmyee`。
 2. 用原 Windows 用户运行新安装器，保留自定义的 Agent 和 SkillsRoot 等参数。已有单一登记时无需重填 Workspace / StateDirectory；自定义状态位置继续使用原参数。
 3. 核对安装回执中的工作区、版本、入口与备份；按 `entrypoint` 运行 `doctor`，再用已有文稿确认能继续同一任务。
 4. 让 Agent 重读新 `SKILL.md` 或开启新会话。新入口采用 `cy-*`，旧路径按下面的兼容机制转发。

@@ -21,6 +21,8 @@
 
 ## 文稿修改和逐条保存
 
+`prepare --task <task> --revise` 从当前登记的工作文件复制独立草稿，`prior` 提供快照和本轮依据。对照实际手改文件、登记快照与新草稿。`edited_delivery` 是单独改过的交付 TXT，和未登记旧草稿一样不会自动合并。先确认手改内容，在新 `draft` 合并，保留旧文件。存在无法判断先后的冲突才请用户选择。机器原稿变动时保留现场，不改哈希，可把核实过的手改独立文件当作 `prepare --text` 的新输入。
+
 ```powershell
 & $dyRun register-review <task> --item <素材ID> --file '<本条校对稿.txt>'
 & $dyRun register-spoken <task> --item <素材ID> --file '<本条口播稿.txt>'

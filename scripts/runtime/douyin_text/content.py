@@ -7,7 +7,7 @@ import copy
 import difflib
 from pathlib import Path
 
-from .common import ROOT, config, digest, inside, now, read_json, relative, write_json
+from .common import ROOT, config, digest, inside, now, read_json, relative
 from . import workflow
 
 
@@ -90,7 +90,8 @@ def originals(task: dict, root: Path) -> list[dict]:
 
 
 def register_content(task_id: str, files: list[Path], kind: str, root: Path = ROOT,
-                     *, evidence: str = "", item_ids: list[str] | None = None) -> dict:
+                     *, evidence: str = "", item_ids: list[str] | None = None,
+                     proof_by_id: dict | None = None) -> dict:
     task = workflow.load(task_id, root)
     originals(task, root)
     if not task.get("evidence"):
@@ -121,6 +122,14 @@ def register_content(task_id: str, files: list[Path], kind: str, root: Path = RO
         entries.append({"id": item["id"], "file": relative(root, path), "sha256": checksum,
                         "snapshot_file": relative(root, snapshot),
                         "source_basis": content_basis(task, item['id'], kind, root)})
+    if kind == 'review':
+        from .proof import no_save
+        excluded = no_save(task_id, root)
+        for entry in entries:
+            if proof_by_id is not None:
+                entry.update(proof_by_id[entry['id']])
+            if excluded:
+                entry['learn'] = False
     old = task.get(kind)
     if old:
         task.setdefault('content_history', []).append({'kind': kind, **copy.deepcopy(old)})
@@ -146,11 +155,21 @@ def register_content(task_id: str, files: list[Path], kind: str, root: Path = RO
     workflow.save(task, root)
     if kind == 'review':
         from . import lexicon
+        eligible = [entry for entry in entries if entry.get('learn', True)]
+        if not eligible:
+            task['learning'] = {'status': 'skipped'}
+            workflow.save(task, root)
+            return task
         try:
-            learned = lexicon.learn_registered(task, entries, root)
-            task['tell_user'] = learned['tell_user']
+            learned = lexicon.learn_registered(task, eligible, root)
+            task['learning'] = {'status': 'saved', 'changes': len(learned['changes']),
+                                'reviews': learned['reviews_added']}
+            notice = learned['tell_user']
         except (OSError, ValueError, RuntimeError, KeyError) as exc:
-            task['tell_user'] = f'校对稿已登记成功；纠错记忆尚未写入：{exc}。可运行 lexicon learn 补建。'
+            task['learning'] = {'status': 'pending', 'error': str(exc)}
+            notice = f'校对稿已登记成功；纠错记忆尚未写入：{exc}。可运行 lexicon learn 补建。'
+        workflow.save(task, root)
+        task['tell_user'] = notice
     return task
 
 

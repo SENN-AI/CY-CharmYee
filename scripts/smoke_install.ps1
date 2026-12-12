@@ -1,6 +1,7 @@
 ﻿param([Parameter(Mandatory=$true)][string]$PythonExecutable, [string]$SandboxDirectory)
 $ErrorActionPreference = 'Stop'
 $env:CY_UPDATE_CHECK = '0'
+$env:CY_LEXICON_OFFLINE = '1'
 $OutputEncoding = [Text.UTF8Encoding]::new($false)
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 $source = Split-Path -Parent $PSScriptRoot
@@ -43,4 +44,34 @@ if ($delivered.status -ne 'completed') { throw 'Text delivery did not complete.'
 $output = Join-Path $delivered.workspace $delivered.delivery.file
 if (-not (Test-Path -LiteralPath $output)) { throw 'Delivery file is missing.' }
 if (Get-ChildItem -LiteralPath $sandbox -Filter '*.dpapi' -File -Recurse) { throw 'Unexpected credentials were created.' }
-[ordered]@{status='passed';sandbox=$sandbox;local_entry_verified=$true;text_delivery_verified=$true;live_asr_requests=0;output=$output} | ConvertTo-Json
+$child = Join-Path $skills 'cy-transcribe\scripts\invoke.ps1'
+$infoText = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $child guide
+if ($LASTEXITCODE -ne 0) { throw 'Child discovery failed.' }
+$info = ($infoText -join "`n") | ConvertFrom-Json
+if (-not (Test-Path -LiteralPath $info.references.suite)) { throw 'Child guide is not accessible.' }
+$sampleHash = (Get-FileHash -LiteralPath $sample).Hash
+$preparedText = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $child prepare --text $sample --no-save
+if ($LASTEXITCODE -ne 0) { throw 'Preparation through cy-transcribe failed.' }
+$prepared = ($preparedText -join "`n") | ConvertFrom-Json
+if (-not $prepared.form -or $prepared.review_completed) { throw 'Preparation claimed a review.' }
+$formPath = Join-Path $prepared.workspace $prepared.form
+$form = Get-Content -LiteralPath $formPath -Raw -Encoding UTF8 | ConvertFrom-Json
+$draft = Join-Path $prepared.workspace $prepared.items[0].draft
+$before = [IO.File]::ReadAllText($draft).TrimEnd()
+$notes = [IO.File]::ReadAllText((Join-Path $prepared.workspace $prepared.items[0].suspects))
+if ($before -ne [IO.File]::ReadAllText($sample) -or -not $notes) { throw 'Incomplete preparation.' }
+[IO.File]::WriteAllText($draft, ($before.TrimEnd('.') + '!'), [Text.UTF8Encoding]::new($false))
+$form.items[0].basis = 'Synthetic punctuation fixture checked against local text.'
+$form.items[0].checked = $true
+[IO.File]::WriteAllText($formPath, ($form | ConvertTo-Json -Depth 20), [Text.UTF8Encoding]::new($false))
+$finishText = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $entry finish $prepared.id --file $prepared.form
+if ($LASTEXITCODE -ne 0) { throw 'Finishing failed.' }
+$finish = ($finishText -join "`n") | ConvertFrom-Json
+$proofOutput = Join-Path $prepared.workspace $finish.delivery.file
+if (-not $finish.review_completed -or $finish.summary[0].changes -ne 1 -or $finish.cloud_asr_called -or
+    $finish.learning.status -ne 'skipped' -or (Get-FileHash -LiteralPath $sample).Hash -ne $sampleHash -or
+    (Get-FileHash -LiteralPath $proofOutput).Hash -ne $finish.delivery.sha256 -or
+    [IO.File]::ReadAllText($proofOutput).TrimEnd() -ne ('1.' + $before.TrimEnd('.') + '!')) {
+    throw 'Proof receipt or delivered text mismatch.'
+}
+[ordered]@{status='passed';sandbox=$sandbox;local_entry_verified=$true;text_delivery_verified=$true;live_asr_requests=0;output=$output;proof_delivery=$proofOutput;checks=$finish.checks.file} | ConvertTo-Json

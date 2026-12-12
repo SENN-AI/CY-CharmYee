@@ -3,14 +3,14 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
-import difflib
 import hashlib
 import math
+import os
 from pathlib import Path
 import re
 import unicodedata
 
-from . import models, numbers
+from . import models, numbers, projects
 from .common import ROOT, SKILL_ROOT, artifact_lock, config, digest, inside, now, read_json, relative, write_json
 
 MANIFEST = SKILL_ROOT / 'assets/lexicons.json'
@@ -80,6 +80,8 @@ def _public_notice(status: dict) -> str:
 
 def ensure_public() -> dict:
     try:
+        if os.environ.get('CY_LEXICON_OFFLINE') == '1':
+            return public_status()
         spec = manifest()
         result = models.ensure_data(public_folder(spec), spec['files'] + [spec['license_file']])
         return {**result, 'tell_user': _public_notice(result)}
@@ -109,6 +111,8 @@ def general_status() -> dict:
 
 def ensure_general() -> dict:
     try:
+        if os.environ.get('CY_LEXICON_OFFLINE') == '1':
+            return general_status()
         spec = general_manifest()
         status = models.ensure_data(public_folder(spec), spec['files'] + [spec['license_file']])
         return {**status, 'tell_user': _general_notice(status)}
@@ -123,12 +127,12 @@ def download_general(*, source: Path | None = None) -> dict:
     return {**general_status(), 'progress': result['progress']}
 
 
-def general_words() -> tuple[frozenset[str], dict]:
+def general_words(*, cached_only=False) -> tuple[frozenset[str], dict]:
     """A verified snapshot; an unavailable dictionary disables phonetic checks this time."""
     try:
         spec = general_manifest()
         item = next(f for f in spec['files'] if f['category'] == 'general')
-        status = ensure_general()
+        status = general_status() if cached_only else ensure_general()
         snapshot = {'id': spec['id'], 'version': spec['version'], 'revision': spec['revision'],
                     'sha256': item['sha256'], **{k: status[k] for k in ('ready', 'status', 'tell_user')}}
         if not status['ready']:
@@ -137,7 +141,8 @@ def general_words() -> tuple[frozenset[str], dict]:
         if len(data) != item['size'] or hashlib.sha256(data).hexdigest() != item['sha256']:
             # The file changed after the status check. Trigger normal repair, but never
             # use an empty or unverified dictionary as permission to flag unknown words.
-            ensure_general()
+            if not cached_only:
+                ensure_general()
             return frozenset(), {**snapshot, 'ready': False, 'status': 'failed', 'tell_user': GENERAL_FAILED}
         words = frozenset(line.split()[0] for line in data.decode('utf-8-sig').splitlines() if line.strip())
         return words, snapshot
@@ -427,7 +432,7 @@ def _character_compare(raw: str, reviewed: str) -> dict:
     """Character alignment with original offsets; formatting-only edits are invisible."""
     left, lp = _comparison(raw)
     right, rp = _comparison(reviewed)
-    matcher = difflib.SequenceMatcher(None, left, right, autojunk=False)
+    from .alignment import opcodes
     edits, unchanged = [], []
 
     def record(a, b, c, d):
@@ -436,7 +441,7 @@ def _character_compare(raw: str, reviewed: str) -> dict:
                 'after': raw[b:b + 24], 'review_before': reviewed[max(0, c - 24):c],
                 'review_after': reviewed[d:d + 24]}
 
-    for tag, i, j, k, l in matcher.get_opcodes():
+    for tag, i, j, k, l in opcodes(left, right):
         if tag == 'equal':
             unchanged.append(left[i:j])
             continue
@@ -482,6 +487,19 @@ class WordBoundaries:
         self.words = {w for w in self.words if re.fullmatch(r'[\u4e00-\u9fff]{2,}', w)}
         self.maximum = max(map(len, self.words), default=2)
 
+    def _match(self, value, reverse):
+        tokens, i = [], len(value) if reverse else 0
+        while (i > 0) if reverse else (i < len(value)):
+            available = i if reverse else len(value) - i
+            size = next((n for n in range(min(self.maximum, available), 1, -1)
+                         if (value[i - n:i] if reverse else value[i:i + n]) in self.words), 1)
+            a, b = (i - size, i) if reverse else (i, i + size)
+            # 配/加 are standalone verbs here, not function-word corrections.
+            known = size > 1 or value[a:b] in FUNCTION_CHARS | DIALECT_CHARS | {'配', '加', '该'}
+            tokens.append((a, b, known))
+            i = a if reverse else b
+        return list(reversed(tokens)) if reverse else tokens
+
     def split(self, text: str) -> list[tuple[int, int]]:
         spans = []
         for run in re.finditer(r'[A-Za-z][A-Za-z0-9]*|[\u4e00-\u9fff]+', text):
@@ -490,20 +508,7 @@ class WordBoundaries:
                 continue
             value = run[0]
 
-            def match(reverse):
-                tokens, i = [], len(value) if reverse else 0
-                while (i > 0) if reverse else (i < len(value)):
-                    available = i if reverse else len(value) - i
-                    size = next((n for n in range(min(self.maximum, available), 1, -1)
-                                 if (value[i - n:i] if reverse else value[i:i + n]) in self.words), 1)
-                    a, b = (i - size, i) if reverse else (i, i + size)
-                    # 配/加 are standalone verbs here, not function-word corrections.
-                    known = size > 1 or value[a:b] in FUNCTION_CHARS | DIALECT_CHARS | {'配', '加', '该'}
-                    tokens.append((a, b, known))
-                    i = a if reverse else b
-                return list(reversed(tokens)) if reverse else tokens
-
-            choices = (match(False), match(True))
+            choices = (self._match(value, False), self._match(value, True))
             tokens = min(choices, key=lambda ts: (sum(not known for _, _, known in ts), len(ts),
                                                  sum(b - a == 1 for a, b, _ in ts)))
             merged = []
@@ -579,8 +584,9 @@ def compare(raw: str, reviewed: str, *, public: PublicLexicon | None = None, wor
     raw_tokens, review_tokens = vocabulary.split(raw), vocabulary.split(reviewed)
     left, lp = _comparison(raw)
     right, rp = _comparison(reviewed)
-    aligned = [(lp[i + n], rp[j + n]) for i, j, length in
-               difflib.SequenceMatcher(None, left, right, autojunk=False).get_matching_blocks() for n in range(length)]
+    from .alignment import opcodes
+    aligned = [(lp[i+n], rp[j+n]) for op, i, end, j, _ in opcodes(left, right)
+               if op == 'equal' for n in range(end-i)]
 
     def expand(start, end, tokens, text, unknown):
         touching = [(a, b) for a, b in tokens if
@@ -622,6 +628,14 @@ def compare(raw: str, reviewed: str, *, public: PublicLexicon | None = None, wor
         merged.append((a, b, c, d, atomic))
     changes = []
     for a, b, c, d, _ in merged:
+        while a < b and raw[a].isspace():
+            a += 1
+        while b > a and raw[b-1].isspace():
+            b -= 1
+        while c < d and reviewed[c].isspace():
+            c += 1
+        while d > c and reviewed[d-1].isspace():
+            d -= 1
         original, replacement = raw[a:b], reviewed[c:d]
         if _comparison(original)[0] == _comparison(replacement)[0]:
             continue
@@ -756,6 +770,7 @@ def _review_event(task: dict, entry: dict, registered: str, root: Path) -> dict:
     comparison = _character_compare(raw, reviewed)
     return {'task': task['id'], 'item': item['id'], 'review_sha256': entry['sha256'],
             'engine': result['engine'], 'time': registered, 'context': context_for(result['source']),
+            'project': entry.get('project'),
             'review_file': relative(root, file), 'raw_sha256': digest(inside(root, item['text'])),
             'display': result.get('display'), **comparison, 'reviewed': reviewed, 'raw': raw}
 
@@ -764,6 +779,18 @@ def _learn_events(state: dict, events: list[dict], public: PublicLexicon) -> dic
     changes, added, skipped = [], 0, 0
     for event in events:
         key = '|'.join([event['task'], event['item'], event['review_sha256']])
+        if event.get('project'):
+            key = event['project'] + '|' + key
+            scoped = state.setdefault('project_reviews', {})
+            if key in scoped:
+                skipped += 1
+                continue
+            raw, body = event.pop('raw'), event.pop('reviewed')
+            event.update(compare(raw, body, public=public, words=state['words']))
+            scoped[key] = event
+            changes.extend(event['changes'])
+            added += 1
+            continue
         if key in state['reviews']:
             skipped += 1
             continue
@@ -790,7 +817,8 @@ def _summary(result: dict) -> str:
 
 def learn_registered(task: dict, entries: list[dict], root: Path = ROOT) -> dict:
     events = [_review_event(task, e, task['review']['registered'], root) for e in entries]
-    public = PublicLexicon(auto_download=True)
+    offline = task.get('offline') or any(entry.get('cached_only') for entry in entries)
+    public = PublicLexicon(auto_download=not offline)
     with artifact_lock(root / '.local/lexicon'):
         state = _state(root)
         result = _learn_events(state, events, public)
@@ -836,6 +864,8 @@ def learn(root: Path = ROOT) -> dict:
             records.append(task['review'])
         for record in records:
             for entry in record['files']:
+                if not entry.get('learn', True):
+                    continue
                 try:
                     events.append(_review_event(task, entry, record['registered'], root))
                 except (OSError, ValueError, KeyError) as exc:
@@ -897,6 +927,8 @@ def add_parser(sub) -> None:
         command = commands.add_parser(name, help=help_text)
         if name in {'status', 'download'}:
             command.add_argument('--dictionary', choices=('thuocl', 'jieba'), default='thuocl', help='领域词库或通用词典')
+    commands.add_parser('project', help='按清单登记项目词、来源与别名').add_argument('--file', type=Path, required=True)
+    commands.add_parser('projects', help='查看本机项目词库和版本')
     word = commands.add_parser('add', help='手动添加词条')
     word.add_argument('word')
     word.add_argument('--note', default='', help='词条说明')
@@ -922,6 +954,10 @@ def add_parser(sub) -> None:
 
 def dispatch(args, root: Path = ROOT) -> dict:
     command = args.lexicon_command
+    if command == 'project':
+        return projects.store(args.file, root)
+    if command == 'projects':
+        return {'status': 'ready', 'projects': projects.load(root)}
     if command == 'status':
         return general_status() if args.dictionary == 'jieba' else public_status()
     if command in {'download', 'import-public'}:

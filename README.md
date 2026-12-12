@@ -5,9 +5,9 @@
   <p>在你电脑上运行的个人知识与决策伙伴。</p>
 </div>
 
-[![CI](https://github.com/ScarfaceAI/CY-CharmYee/actions/workflows/check.yml/badge.svg)](https://github.com/ScarfaceAI/CY-CharmYee/actions/workflows/check.yml)
-[![License](https://img.shields.io/github/license/ScarfaceAI/CY-CharmYee)](https://github.com/ScarfaceAI/CY-CharmYee/blob/main/LICENSE)
-[![Release](https://img.shields.io/github/v/release/ScarfaceAI/CY-CharmYee)](https://github.com/ScarfaceAI/CY-CharmYee/releases/latest)
+[![CI](https://github.com/SENN-AI/CY-CharmYee/actions/workflows/check.yml/badge.svg)](https://github.com/SENN-AI/CY-CharmYee/actions/workflows/check.yml)
+[![License](https://img.shields.io/github/license/SENN-AI/CY-CharmYee)](https://github.com/SENN-AI/CY-CharmYee/blob/main/LICENSE)
+[![Release](https://img.shields.io/github/v/release/SENN-AI/CY-CharmYee)](https://github.com/SENN-AI/CY-CharmYee/releases/latest)
 
 在你电脑上运行的个人知识与决策伙伴，把你看到、听到、经历的变成随时能查的资料，做决定时调出相关依据，事后陪你复盘。
 
@@ -38,6 +38,8 @@
 抖音链接、分享文案、作者主页、本地音视频和已有文稿都能成为资料入口。可转写、校对、分析或改写；机器原稿和校对稿分开保留。博主分析、批量下载和字幕处理等媒体能力见[博主任务指南](references/creator.md)及上方版本说明。
 
 ### 知识库
+
+日常校对可用 [prepare 和 finish](references/runtime.md) 自动准备材料、生成含标点的差异记录并核对交付。支持[项目词库](references/lexicon.md#项目词库)和[分级疑点](references/suspects.md)。实际看图、回听、确认改动和标疑由当前 Agent 负责。已授权的工作知识库还可[整理账号研究，检索历史口播与明确反馈](references/creative.md)。
 
 建立或接入知识库后，可在已开启的范围内查找资料、积累明确的新事实和可复用成果、整理主题；新建库不会自动扫描历史任务。`search <词>` 可搜索转写稿、校对稿和知识库索引中的页面（含决策记录），按相关程度返回出处与片段。个人资料若登记为外部画像，只读引用；新增情况记入承意自己的知识库并标注来源。详见[个人知识库指南](references/personal-vault.md)和[全文搜索说明](references/search.md)。
 
@@ -71,15 +73,15 @@
 
 ### 方式一：交给 Agent
 
-把下面这段发给 Agent。它可以从[官方 Release](https://github.com/ScarfaceAI/CY-CharmYee/releases/latest)获取承意安装包，也可以使用你提供的源码目录：
+把下面这段发给 Agent。它可以从[官方 Release](https://github.com/SENN-AI/CY-CharmYee/releases/latest)获取承意安装包，也可以使用你提供的源码目录：
 
 ```text
-请在我的 Windows 电脑安装并启用承意 CY-CharmYee（Skill ID：cy-charmyee）及其子 Skill。从 https://github.com/ScarfaceAI/CY-CharmYee/releases/latest 获取承意安装 ZIP 和对应 SHA-256，或使用我提供的源码根目录；核对 bundle.json 的 name 为 cy-charmyee。阅读 INSTALL.md，先在聊天中介绍功能与语音配置需求，再自动完成校验、安装和依赖配置，并在当前对话加载安装后的 SKILL.md。沿用已有工作区，不另建一套任务或凭据；旧 dyb 版本首次迁移请运行新安装器。豆包语音 Key 由我在本机窗口填写，不要让我把 Key 发到聊天里。抖音登录不是安装前置；只有我明确要求登录、验证或界面排障时才打开可见的抖音浏览器。
+请在我的 Windows 电脑安装并启用承意 CY-CharmYee（Skill ID：cy-charmyee）及其子 Skill。从 https://github.com/SENN-AI/CY-CharmYee/releases/latest 获取承意安装 ZIP 和对应 SHA-256，或使用我提供的源码根目录；核对 bundle.json 的 name 为 cy-charmyee。阅读 INSTALL.md，先在聊天中介绍功能与语音配置需求，再自动完成校验、安装和依赖配置，并在当前对话加载安装后的 SKILL.md。沿用已有工作区，不另建一套任务或凭据；旧 dyb 版本首次迁移请运行新安装器。豆包语音 Key 由我在本机窗口填写，不要让我把 Key 发到聊天里。抖音登录不是安装前置；只有我明确要求登录、验证或界面排障时才打开可见的抖音浏览器。
 ```
 
 ### 方式二：自己安装
 
-1. 从[官方 Release](https://github.com/ScarfaceAI/CY-CharmYee/releases/latest)下载 `cy-charmyee-windows-v<版本>.zip` 和对应校验文件，核验 SHA-256 后解压；也可使用仓库源码根目录。1.6.0 起的包内根目录和产品 ID 均为 `cy-charmyee`，历史 `dyb-*` 包保留原名。
+1. 从[官方 Release](https://github.com/SENN-AI/CY-CharmYee/releases/latest)下载 `cy-charmyee-windows-v<版本>.zip` 和对应校验文件，核验 SHA-256 后解压；也可使用仓库源码根目录。1.6.0 起的包内根目录和产品 ID 均为 `cy-charmyee`，历史 `dyb-*` 包保留原名。
 2. 双击 `install.cmd`。安装器会尝试自动准备 Python、运行依赖、FFmpeg 和浏览器环境。
 3. 让 Agent 读取安装后的 `SKILL.md`，然后直接发送素材和要求。首次使用时它会介绍功能并检查本机状态。
 4. 使用默认豆包识别时再配置自己的豆包语音 API Key；默认不弹配置窗口。显式配置[本地识别](references/local-asr.md#本地识别引擎)后，不需要豆包 Key。处理已有文稿、个人知识库或独立下载主页视频也不需要语音 Key；知识库在你选择开启时配置。

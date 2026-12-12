@@ -4,7 +4,7 @@
 
 ## 建立与执行任务
 
-只转一条作品或一个文件，用 `quick` 串起现有的 `plan`、`confirm`（只转写）、`run`；UTF-8 TXT／Markdown 文稿走 `plan-text`，原样留底：
+单条默认用[核心流程](runtime.md)的 `prepare` 与 `finish`。只要机器原稿或沿用旧流程时，`quick` 串起 `plan`、`confirm`（只转写）、`run`。文件里全是链接时会按输入列表判断，明确为文稿则用 `prepare --text` 或 `plan-text` 原样导入。
 
 ```powershell
 & $dyRun quick '<作品链接、分享文案或本地文件>'
@@ -19,7 +19,7 @@
 
 JSON 统一出口保证 `tell_user` 始终存在且是字符串；没有要转告的话时为空，Agent 对不为空的内容原样转告。错误仍保留 `error`，同时给出中文解释；只有参数解析错误提示查看 `--help`。命令自己的话每次照常返回，再拼接三类全局提醒：更新提示、后台模型下载进度、获取失败的退路“在抖音 App 里保存到本地，再把文件拖给我。”。按完整句去重，每类只加简短说明，不截断命令自己的话。
 
-更新检查沿用原缓存及会话机制，在 `quick`、`plan`、`plan-text`、`creator plan` 和 `kb context` 的 JSON 中提醒，不再写 stderr。更新按版本对、下载按模型、获取退路按固定话术在同一会话最多提醒一次；命令自己的疑点和等待提示不受影响。会话沿用 `--session-id`／`CY_SESSION_ID`／Codex 线程编号；没有真实会话编号或无法保存去重记录时，程序不能保证跨命令去重；仍按入口要求原样转告 `tell_user`，不虚构会话编号。全局提醒只加入输出，不写入任务话术，避免续做时重复提醒。
+更新检查沿用原缓存及会话机制，在 `prepare`、`quick`、`plan`、`plan-text`、`creator plan` 和 `kb context` 的 JSON 中提醒，不再写 stderr。更新按版本对、下载按模型、获取退路按固定话术在同一会话最多提醒一次；命令自己的疑点和等待提示不受影响。会话沿用 `--session-id`／`CY_SESSION_ID`／Codex 线程编号；没有真实会话编号或无法保存去重记录时，程序不能保证跨命令去重；仍按入口要求原样转告 `tell_user`，不虚构会话编号。全局提醒只加入输出，不写入任务话术，避免续做时重复提醒。
 
 ```powershell
 & $dyRun plan '<链接、分享文案、本地媒体或 TXT 链接清单>'
@@ -47,7 +47,9 @@ JSON 统一出口保证 `tell_user` 始终存在且是字符串；没有要转�
 
 ## Agent 接力
 
-run 完成识别／导入后进入 `awaiting_review`。本地新结果自动生成[疑点清单](suspects.md)，`run`、`show` 返回 `results[].suspects` 的文件路径与各类数量，任务级 `suspects` 汇总计数；旧结果可用 `suspects <task>` 补算。先读清单和相关正文，按[三类校对边界](content.md#校对边界)及[当前会话的实际能力](review-capabilities.md)，针对需要的范围用 `prepare-review` 准备材料并实际完成校对；用户明确只看已有材料时加 `--cached-only`，缺失则报告，不联网补取。另存每条正文文件，再依 results 顺序传递多个 `--file`。准备材料不会调用 ASR 或登记完成状态：
+识别或导入后，正常任务进入 `awaiting_review`。豆包和本地媒体任务都自动准备[疑点清单](suspects.md)。用 `prepare --task <task>` 复用成功项，按实际能力加 `--images`、`--audio`，完整分析加 `--mode analysis`。实际校对后按[校对单](content.md#校对检查记录)执行 `finish`。它已经登记校对并核对交付，后续分析、改写或编译按原任务目的继续。
+
+以下旧流程保留给手工登记、历史稿和定点核查。`run`、`show` 返回 `results[].suspects` 的文件路径与各类数量，任务级 `suspects` 汇总计数；旧结果可用 `suspects <task>` 补算。先读清单和相关正文，按[三类校对边界](content.md#校对边界)及[当前会话的实际能力](review-capabilities.md)，针对需要的范围用 `prepare-review` 准备材料并实际完成校对；用户明确只看已有材料时加 `--cached-only`，缺失则报告，不联网补取。另存每条正文文件，再依 results 顺序传递多个 `--file`。准备材料不会调用 ASR 或登记完成状态：
 
 ```powershell
 & $dyRun register-review <task> --file '<校对1.txt>' --file '<校对2.txt>'
@@ -63,7 +65,7 @@ run 完成识别／导入后进入 `awaiting_review`。本地新结果自动生�
 
 其他参考中的 `$dyPython` 可取 doctor 的 `runtime_python`，`$dyBrain` 为 `<skill>\scripts\brain.py`。纯文稿处理尚未安装完整媒体环境时，可用已有 Python 执行 `brain.py --workspace '<实际工作目录>' plan-text ...`，无需安装浏览器或语音 Key。媒体任务默认仍使用上述已登记入口。
 
-每批校对完成后，按[文稿协作与交付](content.md#校对检查记录)在任务目录保存对应版本的检查记录；压缩或明显删减时按[文稿改写的“压缩前后对照”](content-writing.md#压缩前后对照)使用 `scripts/compare_text.py` 计算并保存对照。常规处理直接完成，不增加确认轮次。
+每批手工登记也要在任务目录 `checks/校对检查-vN.md` 写明原始序号、版本路径、含标点的全部改动及依据、实看实听范围、未解疑点和缺口。新流程由 `finish` 自动记录。压缩或明显删减时按[文稿改写的“压缩前后对照”](content-writing.md#压缩前后对照)使用 `scripts/compare_text.py` 计算并保存对照。常规处理直接完成，不增加确认轮次。
 
 `deliver --kind raw` 用于明确需要原文的交付。合并稿使用 UTF-8 BOM、Windows 换行，每条一段；来源与日志不混进正文。新版文件以内容哈希区分，旧版保留。
 

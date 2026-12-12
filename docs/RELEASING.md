@@ -27,6 +27,8 @@
 
 按改动运行适当测试，并确认发布说明中的验证结果有证据；未测试的真实语音请求、主页完整分页或 Agent 会话不要写成已通过。检查和清单更新完成后再走 PR，避免合并后才补发布必需文件。
 
+校对相关改动执行 `python -X utf8 tests/proof_benchmark.py` 和 `python -X utf8 tests/proof_benchmark.py tests/data/forward.json`。两组均为合成回归集。用原文区间一一匹配，分别报告定位召回、提示准确率和首选词命中。记录词库是否可用。对未参与调试的新样本先固定代码和计分方法，再单列成绩。另用 `prepare` → 独立阅读全文 → `finish` 检查最终交付，未听音的文字校对不能当成实录识别基准。
+
 ## 合并后发布
 
 发布需要 Git、Python 3.12 或更高版本、GitHub CLI（`gh`）和网络；`gh` 需登录有该仓库读取和推送标签权限的账号。可用 `gh auth status` 检查登录状态。
@@ -74,7 +76,7 @@ python -B -X utf8 scripts/verify_release.py --archive '<本地 ZIP 路径>'
 
 旧品牌 `dyb-douyinbrain` 或 `douyin-brain` 首次切换到承意，都需要运行一次新安装器。1.0.0／1.0.1 没有自动更新入口；虽然 1.1.0–1.5.0 已提供更新功能，但其更新器固定校验旧产品 ID、包名和包内根目录，不能直接 `update --apply` 安装 1.6.0 新品牌包。
 
-1. 从[官方 Release](https://github.com/ScarfaceAI/CY-CharmYee/releases/latest)下载承意安装 ZIP 和 `.zip.sha256`，核验后解压。1.6.0 的文件名为 `cy-charmyee-windows-v1.6.0.zip`，`bundle.json` 的产品 ID 为 `cy-charmyee`。
+1. 从[官方 Release](https://github.com/SENN-AI/CY-CharmYee/releases/latest)下载承意安装 ZIP 和 `.zip.sha256`，核验后解压。1.6.0 的文件名为 `cy-charmyee-windows-v1.6.0.zip`，`bundle.json` 的产品 ID 为 `cy-charmyee`。
 2. 用同一 Windows 用户运行新包中的安装器。默认安装可双击 `install.cmd`；此前指定过 Agent、SkillsRoot 或自定义 StateDirectory 的，沿用原参数，或让 Agent 按原参数运行。单套登记会自动沿用已有工作目录，多个工作目录由用户选择一次。不要先删除旧程序、配置或任务。
 3. 根据安装结果中的 `entrypoint` 运行 `doctor`，再用自己选择的一小段已有文稿等低影响任务检查实际功能。需要验证语音服务时，另用用户授权的素材执行真实任务；服务可能计费。
 4. 让 Agent 重新读取安装后的 `SKILL.md`，或开启新会话。已有对话不会因为文件更新就自动替换上下文中已加载的旧 Skill。
@@ -103,7 +105,7 @@ $cyRun = '<已安装 cy-charmyee>\scripts\invoke.ps1'
 
 ## 失败、修复与回退
 
-- 如果 1.1.0 检查或更新时因 GitHub 证书链错误失败，可从[最新 Release](https://github.com/ScarfaceAI/CY-CharmYee/releases/latest)下载新版 ZIP，按上方手动升级步骤使用同一 Windows 用户和原安装参数运行安装器，再检查本地入口。
+- 如果 1.1.0 检查或更新时因 GitHub 证书链错误失败，可从[最新 Release](https://github.com/SENN-AI/CY-CharmYee/releases/latest)下载新版 ZIP，按上方手动升级步骤使用同一 Windows 用户和原安装参数运行安装器，再检查本地入口。
 - `v*` 正式标签不可重写或删除，已发布的 Release 和资产保留。失败时不覆盖旧标签或资产。
 - 标签推送或发布过程被中断时，先检查该标签对应的 Actions 和 Release，确认实际状态再决定后续操作，避免重复发布。
 - 已发布版本有缺陷时，修复后走新的 PR 并发布新补丁；需要撤回某项功能时，使用 revert PR 并发布新版本。

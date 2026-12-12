@@ -19,4 +19,8 @@
 
 `update --apply` 重新查询最新正式版，下载官方 ZIP 及 SHA-256 文件，校验压缩包和内部完整清单，调用安装器更新当前 Skill 的真实目录。继续使用原本机设置和工作目录；旧程序留备份，Key、素材和任务数据不属于替换范围。安装失败且已生成有效旧程序备份时恢复旧程序，失败版本留在 `.trash`；依赖安装若中断，按实际错误修复后再试。查看 `update-result.json` 和返回的日志路径，不自行清空数据或强行删除更新锁。
 
+上游正式版位于 [SENN-AI/CY-CharmYee](https://github.com/SENN-AI/CY-CharmYee/releases)。`stale` 或 `unavailable` 只代表快照或无法实时核验，不能据此声称已是最新。
+
+已登记 `.local/cy-releases/current.json` 的工作区会在正式更新通过后同步 `exports`，先核验新包和清单，旧包及校验文件移至工作区 `.trash` 至少保留 30 天。同名冲突或校验异常保留现场，查看 `exports.status` 和错误。未登记的工作区不整理交付目录。`doctor.installation` 区分安装版本、实际交付校验状态、清单是否一致及已登记的本机构建。
+
 `updated` 表示新版程序及本地入口验证通过，随后重读新版 Skill；`up_to_date` 表示无需更新。它们都不代表付费语音或云端权限已实测。源代码 Git checkout 使用维护发布流程，不能被自更新安装包覆盖。首次从 1.0.x 升级需先通过新版 ZIP 安装一次，1.1.0 起支持以上命令。

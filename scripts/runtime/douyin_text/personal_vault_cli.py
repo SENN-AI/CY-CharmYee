@@ -8,6 +8,8 @@ from .common import ROOT, artifact_lock, inside, read_json
 def add_parser(sub):
     parser = sub.add_parser('kb', help='个人知识库建档、上下文、主动积累与续办')
     commands = parser.add_subparsers(dest='kb_command', required=True)
+    from . import creative
+    creative.add_parser(commands)
     commands.add_parser('status')
     context = commands.add_parser('context')
     context.add_argument('--query', default='')
@@ -66,11 +68,16 @@ def add_parser(sub):
 
 def dispatch(args, root=ROOT):
     action = args.kb_command
+    from . import creative
+    if action == 'brief':
+        return creative.brief(args.query, args.project, args.task, args.limit, root)
     if action == 'status':
         return kb.status(root)
     if action == 'context':
         return kb.context(root, query=args.query, task=args.task)
     with artifact_lock(kb.home(root) / 'control'):
+        if action == 'insight':
+            return creative.save(args.file, args.prepare_only, root)
         if action == 'migrate':
             from . import vault_migration
             if args.migration_command == 'plan':

@@ -1,6 +1,6 @@
 # 安装承意：给用户和 Agent
 
-承意 CY-CharmYee 在 Windows 本机运行。可以使用 [GitHub 仓库](https://github.com/ScarfaceAI/CY-CharmYee)的源码或正式 Release 安装 ZIP。用户不需要预先安装 Python；安装器会尝试准备运行环境。当前默认使用用户自己的豆包语音服务识别音频；只有显式将 `asr_engine` 配置为 `local` 才使用本地识别，[本地识别配置方法见此](references/local-asr.md#本地识别引擎)。豆包开通和计费以服务页面为准。
+承意 CY-CharmYee 在 Windows 本机运行。可以使用 [GitHub 仓库](https://github.com/SENN-AI/CY-CharmYee)的源码或正式 Release 安装 ZIP。用户不需要预先安装 Python；安装器会尝试准备运行环境。当前默认使用用户自己的豆包语音服务识别音频；只有显式将 `asr_engine` 配置为 `local` 才使用本地识别，[本地识别配置方法见此](references/local-asr.md#本地识别引擎)。豆包开通和计费以服务页面为准。
 
 1.6.0 起使用承意品牌，安装包名为 `cy-charmyee-windows-v<版本>.zip`，包内根目录及 `bundle.json` 的 `name` 均为 `cy-charmyee`。旧 v1.5.0 资产 `dyb-douyinbrain-windows-v1.5.0.zip` 保留原名；首次跨品牌迁移需运行新安装器，不能通过旧更新器直接安装新品牌包。详见[品牌迁移](references/brand-migration.md)和 [1.6.0 版本说明](docs/releases/v1.6.0.md)。
 
@@ -13,7 +13,7 @@
 把以下内容发给有本地文件和终端能力的 Agent：
 
 ```text
-请在我的 Windows 电脑安装并启用承意 CY-CharmYee（Skill ID：cy-charmyee）。从 https://github.com/ScarfaceAI/CY-CharmYee/releases 获取承意安装 ZIP 和对应 SHA-256，或使用我提供的源码；先校验下载包并核对 bundle.json 的 name 为 cy-charmyee。阅读 INSTALL.md，在聊天中介绍功能与语音配置需求，再自动处理解压、安装和依赖配置。首次从旧 dyb 版本迁移时运行新安装器，沿用已有工作区与自定义安装参数。在当前对话加载安装后的 SKILL.md。豆包语音 Key 由我在本机窗口填写，不要让我把 Key 发到聊天里。抖音登录不是安装前置；只有我明确要求登录、验证或界面排障时才打开可见的抖音浏览器。
+请在我的 Windows 电脑安装并启用承意 CY-CharmYee（Skill ID：cy-charmyee）。从 https://github.com/SENN-AI/CY-CharmYee/releases 获取承意安装 ZIP 和对应 SHA-256，或使用我提供的源码；先校验下载包并核对 bundle.json 的 name 为 cy-charmyee。阅读 INSTALL.md，在聊天中介绍功能与语音配置需求，再自动处理解压、安装和依赖配置。首次从旧 dyb 版本迁移时运行新安装器，沿用已有工作区与自定义安装参数。在当前对话加载安装后的 SKILL.md。豆包语音 Key 由我在本机窗口填写，不要让我把 Key 发到聊天里。抖音登录不是安装前置；只有我明确要求登录、验证或界面排障时才打开可见的抖音浏览器。
 ```
 
 Agent 可使用已取得的 Release ZIP 或源码根目录；解压后找到同时包含 `SKILL.md` 和 `scripts/install.ps1` 的目录，从该目录执行：
@@ -44,7 +44,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File '.\scripts\install.ps1' 
 
 ## 自己安装
 
-1. 从 [Release 页面](https://github.com/ScarfaceAI/CY-CharmYee/releases/latest)下载 `cy-charmyee-windows-v<版本>.zip` 及 `.zip.sha256`，核验 SHA-256 后解压，或者打开仓库源码根目录。
+1. 从 [Release 页面](https://github.com/SENN-AI/CY-CharmYee/releases/latest)下载 `cy-charmyee-windows-v<版本>.zip` 及 `.zip.sha256`，核验 SHA-256 后解压，或者打开仓库源码根目录。
 2. 双击 `install.cmd`，由安装器自动准备 Python、依赖、FFmpeg 和浏览器运行环境，并设置本机工作目录。网络、权限或系统环境阻断时按实际错误修复。
 3. 按安装结果找到 Skill，交给 Agent；如当前 Agent 不自动发现，直接让它读取安装后的 `SKILL.md`，并请它在聊天中介绍功能。
 4. 使用默认豆包识别时，需要配置豆包语音；默认安装不弹 Key 窗口，现有文稿和主页视频下载无需 Key。只有显式把 `asr_engine` 配置为 `local` 才走本地识别，配置方法见[本地识别引擎](references/local-asr.md#本地识别引擎)。可选 cy-vault 建立个人知识库，也可在明确需要入库时再配置。
