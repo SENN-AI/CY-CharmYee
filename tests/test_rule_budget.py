@@ -8,25 +8,19 @@ from urllib.parse import unquote, urlsplit
 
 
 ROOT = Path(__file__).resolve().parents[1]
-BUDGET = 12_000
+BUDGET = 5_500
 # 已安装并完成首次介绍；一条新作品／本地音视频，默认校对并交付。
-# 两条路径都包含实际能力校对；正文与任务疑点清单属于产物，不是规则文件。
+# 两条路径均包含两轮文本校对，音画核对按能力另加载；正文与任务疑点清单属于产物，不是规则文件。
 # 配置、首次介绍、已开启知识库、失败重试等条件分支不属于这条日常路径。
 # 全文件计数，不按本次只读的行数打折。新增必读引用时同步更新这两份清单。
 READING_PATHS = {
     "总入口": (
         "SKILL.md",
         "references/suite.md",
-        "references/runtime.md",
-        "references/content.md",
-        "references/review-capabilities.md",
     ),
     "cy-transcribe": (
         "skills/cy-transcribe/SKILL.md",
         "references/suite.md",
-        "references/runtime.md",
-        "references/content.md",
-        "references/review-capabilities.md",
     ),
 }
 

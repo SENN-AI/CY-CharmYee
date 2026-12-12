@@ -11,6 +11,7 @@ from .common import ROOT, artifact_lock, digest, inside, now, relative, write_js
 
 def add_parser(commands):
     prepare_cli = commands.add_parser('prepare', help='单条出稿或复用任务，生成核对材料及可编辑校对单')
+    prepare_cli.add_argument('--astra', action='store_true', help='先独立通读，再交叉核查')
     prepare_cli.add_argument('value', nargs='?')
     prepare_cli.add_argument('--task', help='只用已有任务，不重新识别')
     prepare_cli.add_argument('--text', nargs='+', type=Path, help='明确为纯文稿，即使内容全是链接也只导入文字')
@@ -137,7 +138,7 @@ def prepare(args, root=ROOT):
                     'working_content': states, 'edited_delivery': edited_delivery, 'knowledge': kb,
                     'no_save': disabled, 'tell_user': notice + '修订请用 --revise 另存。'}
         brief = None
-        if args.query:
+        if args.query and not getattr(args, 'astra', False):
             from . import creative
             try:
                 brief = creative.brief(args.query, args.project, task_id, 8, root)
@@ -146,6 +147,7 @@ def prepare(args, root=ROOT):
         prior = {row['id']: row for row in states}
         folder = workflow.task_path(task_id, root).parent / 'checks' / ('proof-' + uuid.uuid4().hex[:16])
         folder.mkdir(parents=True)
+        titles = []
         vocabulary = None
         cached_only = args.cached_only or bool(task.get('offline'))
         plans, items, edits = {}, [], []
@@ -177,6 +179,7 @@ def prepare(args, root=ROOT):
             notes = folder / f'{n:04d}-suspects.md'
             content.immutable(notes, suspects.render(report).encode('utf-8'))
             write_json(notes.with_suffix('.json'), report)
+            titles.append(report['context']['title'])
             project = report['project']
             items.append({'id': ident, 'number': numbers[n-1], 'source': item['text'], 'draft': relative(root, draft),
                 'suspects': relative(root, notes), 'suspects_sha256': digest(notes), 'hint_count': report['total'],
@@ -196,17 +199,23 @@ def prepare(args, root=ROOT):
         basis = {'task': task_id, 'created': now(), 'binding': binding(task, root), 'prior': fingerprint(task.get('review')),
                  'items': items, 'media': media['manifest'], 'media_sha256': digest(inside(root, media['manifest'])),
                  'no_save': disabled, 'edited_delivery': edited_delivery, 'cached_only': cached_only, 'gaps': workflow.coverage_gaps(task, root)}
+        if getattr(args, 'astra', False):
+            from . import astra
+            basis.update(protocol=astra.PROTOCOL, query=args.query, project=args.project)
         write_json(folder / 'basis.json', basis)
         ticket = folder / 'review.json'
         write_json(ticket, {'task': task_id, 'basis_sha256': digest(folder / 'basis.json'), 'items': edits})
         issues = bool(basis['gaps'] or any(e['gaps'] or e['notices'] for e in items))
-        return {'id': task_id, 'status': 'prepared_with_gaps' if issues else 'prepared',
+        response = {'id': task_id, 'status': 'prepared_with_gaps' if issues else 'prepared',
                 'review_completed': False, 'reused': started.get('reused', False), 'knowledge': kb, 'brief': brief,
                 'items': items, 'gaps': basis['gaps'], 'media': media['manifest'], 'form': relative(root, ticket),
                 'edited_delivery': edited_delivery, 'working_edits': [s['id'] for s in states if s['state'] == 'edited'],
                 'cached_only': cached_only, 'mode': args.mode, 'no_save': disabled,
                 'next_command': f"finish {task_id} --file '{relative(root, ticket)}'",
                 'progress': f'已准备 {len(items)} 份文稿和校对单，尚未实际校对。'}
+        if 'protocol' in basis:
+            return astra.first_pass(response, basis, titles, root)
+        return response
 
 
 def dispatch(args, root=ROOT):

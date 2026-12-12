@@ -10,7 +10,7 @@ from pathlib import Path
 
 from . import asr, credentials, media, vault, workflow, content, setup, review
 from . import creator_cli, onboarding, work, continuation, personal_vault_cli, subtitles, models, background, lexicon
-from . import quick, messages, selftest, search, decisions, proof
+from . import quick, messages, selftest, search, decisions, proof, astra
 from .common import ROOT, RESOURCE_ROOT, SKILL_ROOT, config
 
 
@@ -34,7 +34,7 @@ def doctor() -> dict:
     local = cfg["asr_engine"] == "local"
     assistant = Path(cfg["assistant_root"]) if cfg.get("assistant_root") else None
     return {"status": "environment_ready" if all(checks.values()) else "environment_incomplete",
-            "workspace": str(ROOT), "resource_root": str(RESOURCE_ROOT), "checks": checks,
+            "agent": astra.profile(), "workspace": str(ROOT), "resource_root": str(RESOURCE_ROOT), "checks": checks,
             "local_models": local_models, "installation": installation, "asr_engine": cfg["asr_engine"],
             "doubao_credentials_present": present, "doubao_api_status": "not_checked_by_doctor",
             "login_status": "not_checked_by_doctor", "vault_root": cfg.get("vault_root"),
@@ -58,6 +58,7 @@ def parser() -> argparse.ArgumentParser:
     sub = root.add_subparsers(dest="command", required=True)
     creator_cli.add_parser(sub)
     proof.add_parser(sub)
+    astra.add_parser(sub)
     work.add_parser(sub)
     continuation.add_parser(sub)
     personal_vault_cli.add_parser(sub)
@@ -147,6 +148,7 @@ def parser() -> argparse.ArgumentParser:
     finish.add_argument("--file", type=Path, required=True)
     publish = sub.add_parser("publish")
     publish.add_argument("task")
+    publish.add_argument('--stage-only', action='store_true', help='在工作区准备独立暂存包，不写入目标库')
     publish.add_argument("--page", action="append", type=Path, default=[])
     publish.add_argument("--target", action="append", default=[])
     publish.add_argument("--expected-sha256", action="append", default=[],
@@ -190,6 +192,8 @@ def main(argv: list[str] | None = None) -> int:
             command = ' '.join(values[:2])
         if args.command in {'prepare', 'finish'}:
             result = proof.dispatch(args)
+        elif args.command == 'crosscheck':
+            result = astra.crosscheck(args.task, args.file)
         elif args.command == 'models':
             result = models.dispatch(args)
         elif args.command == 'lexicon':
@@ -283,7 +287,7 @@ def main(argv: list[str] | None = None) -> int:
                 raise ValueError("每个知识页都需要对应的 --page、--target 和 --expected-sha256")
             pages = [{"file": file, "target": target, "expected_sha256": checksum if checksum != "-" else None}
                      for file, target, checksum in zip(args.page, args.target, args.expected_sha256)]
-            result = vault.publish(args.task, pages=pages)
+            result = (vault.stage(args.task, pages=pages) if args.stage_only else vault.publish(args.task, pages=pages))
         # Recorded file paths are workspace-relative; name the workspace so they can be opened.
         notice = '' if getattr(args, 'cached_only', False) else None
         messages.emit_json(result, command=command, update_notice=notice, root=ROOT)

@@ -50,9 +50,18 @@ if ($LASTEXITCODE -ne 0) { throw 'Child discovery failed.' }
 $info = ($infoText -join "`n") | ConvertFrom-Json
 if (-not (Test-Path -LiteralPath $info.references.suite)) { throw 'Child guide is not accessible.' }
 $sampleHash = (Get-FileHash -LiteralPath $sample).Hash
-$preparedText = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $child prepare --text $sample --no-save
+$preparedText = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $child prepare --astra --text $sample --no-save
 if ($LASTEXITCODE -ne 0) { throw 'Preparation through cy-transcribe failed.' }
 $prepared = ($preparedText -join "`n") | ConvertFrom-Json
+if (-not $prepared.first -or $prepared.agent.baseline -ne 'gpt-6.3-astra' -or $prepared.items[0].suspects) { throw 'Independent pass missing or hints disclosed.' }
+$firstPath = Join-Path $prepared.workspace $prepared.first
+$first = Get-Content -LiteralPath $firstPath -Raw -Encoding UTF8 | ConvertFrom-Json
+if ($prepared.items[0].text.TrimEnd() -ne [IO.File]::ReadAllText($sample).TrimEnd()) { throw 'Missing input.' }
+$first.items[0].read = $true
+[IO.File]::WriteAllText($firstPath, ($first | ConvertTo-Json -Depth 20), [Text.UTF8Encoding]::new($false))
+$checkText = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $child crosscheck $prepared.id --file $prepared.first
+if ($LASTEXITCODE -ne 0) { throw 'Cross-check failed.' }
+$prepared = ($checkText -join "`n") | ConvertFrom-Json
 if (-not $prepared.form -or $prepared.review_completed) { throw 'Preparation claimed a review.' }
 $formPath = Join-Path $prepared.workspace $prepared.form
 $form = Get-Content -LiteralPath $formPath -Raw -Encoding UTF8 | ConvertFrom-Json
