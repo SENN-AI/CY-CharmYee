@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import uuid
 import zipfile
+from release_assets import REPOSITORY_URL
 from suite_manifest import validate_suite
 
 EXCLUDED = {".venv", ".local", ".cache", "__pycache__", "runs", "outputs", ".git", ".scratch", ".trash", "tests", "dist", "exports"}
@@ -21,7 +22,10 @@ PAYLOAD_DIRS = {"scripts", "references", "agents", "assets", "docs", "skills"}
 
 def collect(skill: Path) -> dict[str, bytes]:
     payload = {}
-    for file in sorted(skill.rglob("*")):
+    candidates = [p for p in skill.iterdir() if p.is_file()]
+    for directory in PAYLOAD_DIRS:
+        candidates.extend((skill / directory).rglob('*'))
+    for file in sorted(candidates):
         relative = file.relative_to(skill)
         if not file.is_file() or any(part in EXCLUDED for part in relative.parts):
             continue
@@ -44,7 +48,7 @@ def make_manifest(skill: Path, version: str, payload=None) -> dict:
         raise ValueError("Version must use major.minor.patch")
     payload = collect(skill) if payload is None else payload
     manifest = {"name": "cy-charmyee", "display_name": "承意 CY-CharmYee", "version": version,
-            "platform": "windows", "license": "MIT", "repository": "https://github.com/ScarfaceAI/CY-CharmYee",
+            "platform": "windows", "license": "MIT", "repository": REPOSITORY_URL,
             "file_sha256": {p: hashlib.sha256(data).hexdigest() for p, data in sorted(payload.items())}}
     if 'assets/skill-suite.json' in payload:
         suite = json.loads(payload['assets/skill-suite.json'].decode('utf-8-sig'))
@@ -55,7 +59,7 @@ def make_manifest(skill: Path, version: str, payload=None) -> dict:
 def write_manifest(skill: Path, version: str) -> dict:
     normalize_text_files(skill)
     manifest = make_manifest(skill, version)
-    (skill / "bundle.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    (skill / "bundle.json").write_bytes((json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
     return manifest
 
 

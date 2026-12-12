@@ -2,6 +2,28 @@
 
 本功能维护词汇来源和校对记录，供[疑点清单](suspects.md)查询，以及为本地复听挑词。纠错记忆只供提示，不能自动替换机器原稿或校对稿。成语表通过已有的 `numbers.apply(extra_exceptions=...)` 保护展示文字中的固定说法，数字规则、转换阈值和豆包识别流程保持原样。
 
+新校对或续改已登记旧稿时，用户要求不记住就加 `prepare --no-save`。本任务沿用此标记，跳过新版本的知识积累和自动纠错学习，`lexicon learn` 也跳过这些版本。不删除过往已保存的内容，不影响别的任务。原稿、校对检查和交付照常保留。
+
+## 项目词库
+
+`lexicon projects` 读取本机项目及当前修订号。使用 `lexicon project --file '<清单.json>'` 登记完整版本。以下为示例。
+
+```json
+{
+  "name":"课堂项目",
+  "accounts":["课堂录制"],
+  "keywords":["课后作业","错题集"],
+  "expected_revision":"-",
+  "terms":[
+    {"word":"青禾课","aliases":["青河课"],"provenance":"user","evidence":"用户本轮明确确认课程名"}
+  ]
+}
+```
+
+新增使用 `-`，更新须先合并已有清单并填当前 `revision`。旧版本留在 `.local/lexicon/project-history/`。项目索引为 `.local/lexicon/projects.json`，同名别称不允许指向多个标准词。
+
+`user` 是明确纠正，`reference` 需要能核实的来源，`candidate` 是待确认建议。相同项目、不同素材的同一纠正重复出现可提升优先级，同一素材重做不算新的独立依据。项目纠正单独保存，不写入通用词。按账号、标题、话题或多个正文信号匹配，平局退回通用词。需要精准指定时加 `prepare --project '<已登记的项目>'`。内置通用领域词在 `assets/term-domains.json`，仅为候选，个人资料不随包分发。
+
 ## 数据放在哪里
 
 | 数据 | 位置 | 是否随源码和安装包分发 |

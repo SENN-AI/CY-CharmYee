@@ -90,7 +90,7 @@ def acquisition_failed(result: dict, command: str = '', root: Path = ROOT) -> bo
         return True
     if any(word in str(result.get('error', '')) for word in ('获取失败', '素材获取', '下载视频失败')):
         return True
-    if result.get('media_error') or result.get('media', {}).get('errors'):
+    if result.get('media_error') or (isinstance(result.get('media'), dict) and result['media'].get('errors')):
         return True
     # Creator summaries keep per-item errors in the recorded task, not in counts.
     if result.get('counts', {}).get('failed_items') and result.get('task_file'):
@@ -156,6 +156,10 @@ def tell_user(result: dict, *, command: str = '', update_notice: str = '', root:
             # A stored question is stale once its task has moved past waiting for the answer.
             keys = ('hint', 'message', 'next') + (('question',) if not status or status.startswith('needs_') else ())
             own = next((result[key] for key in keys if isinstance(result.get(key), str) and result[key].strip()), '')
+    if not result.get('error') and not result.get('tell_user') and (
+            (command == 'kb context' and result.get('status') == 'not_enabled') or
+            (command == 'doctor' and result.get('status') == 'environment_ready')):
+        own = ''
     extra = []
     try:
         key, notice = download_notice(result)
@@ -165,7 +169,7 @@ def tell_user(result: dict, *, command: str = '', update_notice: str = '', root:
         pass  # An optional download notice must not hide the command's own result/error.
     if acquisition_failed(result, command, root) and once('acquisition-fallback'):
         extra.append(ACQUISITION_FALLBACK)
-    if command in {'quick', 'plan', 'plan-text', 'creator plan', 'kb context'}:
+    if command in {'quick', 'prepare', 'plan', 'plan-text', 'creator plan', 'kb context'}:
         try:
             from . import decisions
             for key, notice in decisions.notices(root, claimed=claimed_notices()):
@@ -173,14 +177,21 @@ def tell_user(result: dict, *, command: str = '', update_notice: str = '', root:
                     extra.append(notice)
         except Exception:
             pass  # Optional decision reminders must not change the task result.
-    return {**result, 'tell_user': join(own, update_notice, *extra)}
+    result = {**result, 'tell_user': join(own, update_notice, *extra)}
+    if command in {'prepare', 'finish'}:
+        state = str(result.get('status') or '')
+        action = bool(result.get('error') or state.startswith('needs_') or state in {'failed', 'publication_unknown'})
+        result['message_kind'] = 'action' if action else 'result' if command == 'finish' else 'progress'
+    elif (command == 'kb context' and result.get('status') == 'not_enabled') or command == 'doctor':
+        result['message_kind'] = 'action' if result.get('error') or result.get('tell_user') else 'details'
+    return result
 
 
 def emit_json(result: dict, *, command: str = '', update_notice: str | None = None,
               root: Path = ROOT) -> None:
     if update_notice is None:
         update_notice = ''
-        if command in {'quick', 'plan', 'plan-text', 'creator plan', 'kb context'}:
+        if command in {'quick', 'prepare', 'plan', 'plan-text', 'creator plan', 'kb context'}:
             from updates import notify_on_task
             update_notice = notify_on_task(SKILL_ROOT, identity.state_root())
     result.setdefault('workspace', str(root))

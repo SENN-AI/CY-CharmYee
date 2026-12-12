@@ -1,6 +1,6 @@
 ---
 name: cy-vault
-description: Proactively use opted-in personal knowledge during everyday learning, work, and life tasks. Search sources, record decisions, surface due reviews, and retrieve related decisions and evidence. Preserve explicit changes and outcomes, set up or connect a knowledge base, and continue interviews or profile corrections.
+description: 在用户要求建立、接入、设置承意知识库，检索资料、记录决定、复盘、访谈或更正个人资料时使用。仅在已启用的范围内主动检索、积累和提醒复盘。普通聊天、无关任务不触发。
 license: MIT
 ---
 
@@ -10,7 +10,7 @@ license: MIT
 
 先运行本子 Skill 的 `scripts/invoke.ps1 guide`，读取成功结果中的 `references.suite` 和 `references.personal-vault`；后续命令经同一入口透传。入口失败时报告真实问题，不猜共享目录。
 
-- 首次主动介绍这项可选能力，不阻断明确任务。新库先问“你现在最想让我帮助你哪方面的事？”，给出“1．学习、2．工作、3．生活”；选择只决定先聊哪一块，目标已经明确时直接以对应方向开始。三方向都默认参与。已有用户沿用原收录范围；迁移或刷新 Host 入口不扩大授权，只有用户明确要求时才用 `kb enable --all-domains --evidence ...` 扩展到三方向。用户选择启用后，默认推荐当前所选 Agent 的日常聊天，也可只在套件工作区使用。
+- 首次介绍只展示一次，日常任务未启用就继续，不重复邀请。新库先问“你现在最想让我帮助你哪方面的事？”，给出“1．学习、2．工作、3．生活”；选择只决定先聊哪一块，目标已经明确时直接以对应方向开始。三方向都默认参与。已有用户沿用原收录范围；迁移或刷新 Host 入口不扩大授权，只有用户明确要求时才用 `kb enable --all-domains --evidence ...` 扩展到三方向。用户选择启用后，默认推荐当前所选 Agent 的日常聊天，也可只在套件工作区使用。
 - 先运行只读 `kb context`，复用明确已有资料与进度。访谈每轮只问一个核心问题，并持续到用户暂停、停止、拒答或换话题；基础字段齐全不代表结束。普通任务不强制采访。
 - 找资料用 `search`；记录决定或复盘用 `decide`，做新决定时先调出相关旧决定和资料。沿共享个人知识库指南中的“全文搜索”“决策记录”链接读取细节。对话开头的 `kb context` 返回到期复盘提醒时，原样转告 `tell_user`，同一会话去重；不在后台定时提醒，也不替用户做决定。
 - 命令提示有新版时，在本会话首次交付中加一句面向用户的提醒，包含当前版本、新版和“@cy-charmyee 更新”；工具输出不算已告知。同一会话不重复，新会话仍提醒，继续原任务，不自动安装。

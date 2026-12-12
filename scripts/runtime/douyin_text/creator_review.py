@@ -12,11 +12,12 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import catalog, creator, creator_files, review
+from . import catalog, creator, creator_files, focus, review, suspects
 from .common import ROOT, artifact_lock, digest, inside, now, read_json, relative, write_json
 
 
-def _packet_input(post, item, task, root, max_frames, strategy, cached_only=False, reuse_complete=True):
+def _packet_input(post, item, task, root, max_frames, strategy, cached_only=False, reuse_complete=True,
+                  vocabulary=None, hint_error=None):
     previous = creator.review_record(item, post, root)
     if previous and previous['value'].get('complete') and reuse_complete:
         payload = copy.deepcopy(previous['value']['source'])
@@ -28,7 +29,16 @@ def _packet_input(post, item, task, root, max_frames, strategy, cached_only=Fals
     material = creator.review_material(post, item, root)
     speech = item.get('speech', {})
     result = read_json(inside(root, speech['result'])) if speech.get('result') else {'text': '', 'segments': []}
-    images, gaps = [], []
+    images, gaps, hints = [], [], None
+    if result.get('text') and vocabulary:
+        try:
+            report = suspects.analyze(result, result.get('source') or post, vocabulary)
+            hints = {'total': report['total'], 'notices': report['notices'], 'items': [
+                {k: row[k] for k in ('start', 'end', 'segment', 'priority', 'original', 'reasons')} |
+                {'candidates': [w['word'] for w in row['candidates']]} for row in report['items']],
+                'checkpoints': report['checkpoints'], 'ranges': focus.plan(report, 'analysis', max_frames)['ranges']}
+        except (OSError, ValueError, RuntimeError, TypeError, KeyError) as exc:
+            hint_error = str(exc)
     if post['kind'] == 'images':
         for asset in material.get('images', []):
             images.append({'file': asset['file'], 'sha256': asset['sha256'], 'image_index': asset['index'], 'role': 'image'})
@@ -44,8 +54,9 @@ def _packet_input(post, item, task, root, max_frames, strategy, cached_only=Fals
                 raise RuntimeError('本次画面和识别音轨未绑定同一媒体，不能登记为已核对')
             duration = asset.get('duration') or post.get('duration') or 0
             maximum = max_frames or min(24, max(6, math.ceil(duration / 20) + 3))
+            options = {'ranges': hints['ranges'], 'preserve_timeline': True} if hints and hints['ranges'] else {}
             visual = review.cached_frames(source, result, root, start=0, end=None,
-                                          every_frame=False, maximum=maximum, strategy=strategy)
+                                          every_frame=False, maximum=maximum, strategy=strategy, **options)
             images.extend({**frame, 'role': 'frame'} for frame in visual['frames'])
         else:
             gaps.append('原视频尚未获取')
@@ -76,6 +87,10 @@ def _packet_input(post, item, task, root, max_frames, strategy, cached_only=Fals
                'images': images, 'gaps': gaps, 'analysis_key': creator.analysis_key(post, task),
                'content_fingerprint': post['content_fingerprint'], 'instruction': task['instruction'],
                'strategy': strategy, 'transcript_file': speech.get('text')}
+    if hints:
+        payload['suspects'] = hints
+    elif result.get('text') and hint_error:
+        payload['suspects'] = {'error': hint_error, 'status': 'unavailable'}
     if previous:
         payload['previous_review'] = previous['record']
     payload['basis_sha256'] = catalog.fingerprint(payload)
@@ -139,11 +154,19 @@ def prepare(task_id, *, max_frames=None, strategy='content', batch_size=4, prepa
                 continue
             pending.append((post, item))
         inputs = []
+        vocabulary, hint_error = None, None
+        if any(item.get('speech', {}).get('result') for _, item in pending):
+            try:
+                vocabulary = suspects.Vocabulary(root, cached_only=True)
+            except (OSError, ValueError, RuntimeError, TypeError, KeyError) as exc:
+                hint_error = str(exc)
+
         def one(pair):
             post, item = pair
             try:
                 return _packet_input(post, item, task, root, max_frames, strategy, cached_only,
-                                     reuse_complete=not reanalyze and max_frames is None and strategy == 'content'), None
+                                     reuse_complete=not reanalyze and max_frames is None and strategy == 'content',
+                                     vocabulary=vocabulary, hint_error=hint_error), None
             except Exception as exc:
                 return None, {'id': post['id'], 'error': str(exc)}
         with ThreadPoolExecutor(max_workers=prepare_workers) as pool:

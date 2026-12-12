@@ -11,7 +11,8 @@ from urllib import request
 from urllib.error import URLError
 import zipfile
 
-REPOSITORY = "ScarfaceAI/CY-CharmYee"
+REPOSITORY = "SENN-AI/CY-CharmYee"
+LEGACY_REPOSITORY_URL = "https://github.com/ScarfaceAI/CY-CharmYee"
 REPOSITORY_URL = "https://github.com/" + REPOSITORY
 API_URL = "https://api.github.com/repos/" + REPOSITORY
 MAX_DOWNLOAD_BYTES = 64 * 1024 * 1024
@@ -42,7 +43,7 @@ def read_url(url: str, timeout: float = 30, limit: int = MAX_DOWNLOAD_BYTES) -> 
         try:
             import certifi
         except ImportError:
-            raise exc
+            raise exc from None
         data = read(ssl.create_default_context(cafile=certifi.where()))
     if len(data) > limit:
         raise ValueError("Release download exceeds the supported size")
@@ -93,7 +94,10 @@ def verify_archive(archive_path: Path, *, expected_version: str | None = None,
         manifest = json.loads(archive.read(prefix + "bundle.json"))
         version = manifest["version"]
         version_tuple(version)
-        if manifest.get("name") != "cy-charmyee" or manifest.get("repository") != REPOSITORY_URL:
+        identities = {REPOSITORY_URL}
+        if version_tuple(version) <= (1, 9, 0):
+            identities.add(LEGACY_REPOSITORY_URL)
+        if manifest.get("name") != "cy-charmyee" or manifest.get("repository") not in identities:
             raise ValueError("Unexpected release identity")
         if expected_version and version != expected_version:
             raise ValueError("Release version does not match the requested version")

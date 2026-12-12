@@ -152,8 +152,14 @@ def _knowledge_candidates(root, connection, catalogs, scope, stamps):
         return
     vault = Path(value['vault_root']).resolve()
     paths = [personal_vault.home(root) / 'state.json', vault / 'index.md']
-    yield from _cached_candidates(connection, catalogs, scope, 'knowledge:' + str(vault), paths,
+    yield from _cached_candidates(connection, catalogs, scope, 'knowledge-text-v2:' + str(vault), paths,
                                   lambda: _indexed_candidates(value, vault), stamps)
+
+
+def knowledge_file(file, vault):
+    name = file.relative_to(vault).as_posix()
+    return file.suffix.lower() == '.md' or bool(re.fullmatch(
+        r'工作/资料/任务/[0-9a-f]{24}/delivery-[0-9a-f]{12}\.txt', name))
 
 
 def _indexed_candidates(value, vault):
@@ -163,7 +169,7 @@ def _indexed_candidates(value, vault):
         domain = next((key for key, folder in personal_vault.DOMAIN_DIRS.items()
                        if relative.split('/', 1)[0] == folder), None)
         # Legacy indexed pages outside the three domain folders keep their existing scope.
-        if file.suffix.lower() != '.md' or (domain and domain not in enabled):
+        if not knowledge_file(file, vault) or (domain and domain not in enabled):
             continue
         yield 'knowledge', {'path': relative, 'domain': domain}, file, [file], lambda: ''
 

@@ -8,7 +8,7 @@ from urllib.parse import unquote, urlsplit
 
 
 ROOT = Path(__file__).resolve().parents[1]
-BUDGET = 20_000
+BUDGET = 12_000
 # 已安装并完成首次介绍；一条新作品／本地音视频，默认校对并交付。
 # 两条路径都包含实际能力校对；正文与任务疑点清单属于产物，不是规则文件。
 # 配置、首次介绍、已开启知识库、失败重试等条件分支不属于这条日常路径。

@@ -13,7 +13,7 @@ import uuid
 
 from release_assets import download_release, extract_verified, latest_release, version_tuple
 from suite_manifest import check_installed
-from runtime.douyin_text.identity import env_value, state_root
+from runtime.douyin_text.identity import env_value
 
 CACHE_SECONDS = 24 * 60 * 60
 
@@ -100,7 +100,10 @@ def check_updates(skill: Path, state: Path, *, force: bool = False, notify: bool
             key = None
             should_notify = available
             notice_cache_error = str(exc)
-        return {"status": "update_available" if available else "up_to_date", "current_version": current,
+        status = 'update_available' if available else 'up_to_date'
+        if cache.get('error') and not available:
+            status = 'unavailable'
+        return {"status": status, "current_version": current,
                 "latest_version": latest, "release_url": release_url, "should_notify": should_notify,
                 "cached": cached, "stale": bool(cache.get("error")), "check_error": cache.get("error"),
                 "release_checked_at": cache.get("release_checked_at"),
@@ -154,7 +157,7 @@ def run_installer(source: Path, skill: Path, state: Path, workspace: Path, log: 
             except OSError as exc:
                 raise InstallationStillRunning(f"Cannot stop installer process tree {process.pid}; keep update.lock and inspect {log}") from exc
             if stopped.returncode != 0:
-                raise InstallationStillRunning(f"Cannot confirm installer process tree {process.pid} stopped; keep update.lock and inspect {log}")
+                raise InstallationStillRunning(f"Cannot confirm installer process tree {process.pid} stopped; keep update.lock and inspect {log}") from exc
             try:
                 process.wait(timeout=30)
             except subprocess.TimeoutExpired as exc:
@@ -219,6 +222,9 @@ def apply_update(skill: Path, state: Path, workspace: Path) -> dict:
     if Path(settings["workspace"]).resolve() != workspace:
         raise ValueError("Registered workspace differs; resolve the installation before updating")
     notice = check_updates(skill, state, force=True)
+    if notice.get('stale') or notice['status'] == 'unavailable':
+        return {**notice, 'status': 'unavailable', 'error': notice.get('check_error') or notice.get('error'),
+                'tell_user': '暂时无法核实最新正式版，已保留现有安装。'}
     if notice["status"] != "update_available":
         return notice
     old_version = notice["current_version"]
@@ -277,6 +283,12 @@ def apply_update(skill: Path, state: Path, workspace: Path) -> dict:
                      "local_entry_verified": True, "live_asr_requests": 0,
                      "suite": suite,
                      "next_action": "重新读取新版 SKILL.md 和 references/runtime.md；Agent 若仍缓存旧指令，请新建会话。"}
+        try:
+            from export_sync import sync
+            completed['exports'] = sync(workspace, archive, installed_version)
+        except (OSError, KeyError, ValueError, TypeError, RuntimeError) as exc:
+            completed['exports'] = {'status': 'pending', 'error': str(exc), 'verified_archive': str(archive)}
+            completed['tell_user'] = '承意已更新，交付目录同步未完成。已保留安装包与错误记录。'
         save_json(state / "update-result.json", completed)
         return completed
     finally:

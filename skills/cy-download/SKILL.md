@@ -1,6 +1,6 @@
 ---
 name: cy-download
-description: Batch-download accessible videos and captions from a Douyin creator profile, preserving reported quality and download status.
+description: 在用户要求批量下载抖音作者主页可访问的视频及发布文案时使用。报告实际画质和进度，独立下载不转写。
 license: MIT
 ---
 

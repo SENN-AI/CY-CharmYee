@@ -15,7 +15,7 @@ import subprocess
 import time
 import uuid
 
-from . import acquisition, media, workflow
+from . import acquisition, focus, media, workflow
 from .common import ROOT, digest, inside, read_json, relative, write_json
 
 
@@ -57,7 +57,7 @@ def source_file(job: dict, root: Path, *, cached_only: bool = False) -> Path:
 
 def cached_frames(path: Path, result: dict, root: Path, **options) -> dict:
     key_data = {'source_sha256': digest(path), 'segments': result.get('segments', []),
-                'selector_version': 1, 'image_capability': True, **options}
+                'selector_version': 2 if options.get('ranges') else 1, 'image_capability': True, **options}
     key = hashlib.sha256(json.dumps(key_data, sort_keys=True).encode()).hexdigest()
     folder = root / '.cache/review-frames' / key
     manifest = folder / 'visual.json'
@@ -117,7 +117,7 @@ def choose_frames(points: list[float], segments: list[dict], changes: list[float
 
 
 def frames(path: Path, result: dict, folder: Path, root: Path, *, start: float,
-           end: float | None, every_frame: bool, maximum: int, strategy='subtitle') -> dict:
+           end: float | None, every_frame: bool, maximum: int, strategy='subtitle', ranges=(), preserve_timeline=False) -> dict:
     if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
         raise RuntimeError("缺少 FFmpeg 或 ffprobe")
     source_hash = digest(path)
@@ -147,6 +147,8 @@ def frames(path: Path, result: dict, folder: Path, root: Path, *, start: float,
                                          start, finish, every_frame, maximum)
     if not selected:
         raise ValueError("指定时间范围没有可提取的视频帧")
+    selected, requested = focus.select(points, selected, ranges, maximum, start, finish, preserve_timeline)
+    candidates = max(candidates, len(selected))
     # Cache individual original-frame identities as well as complete review
     # requests, so overlapping review ranges reuse the same verified pictures.
     index_path = root / '.cache/review-frame-index' / (source_hash + '-jpg-q3-v1.json')
@@ -185,7 +187,8 @@ def frames(path: Path, result: dict, folder: Path, root: Path, *, start: float,
             "selected_count": len(selected), "limited": len(selected) < candidates,
             "subtitle_change_method": None if every_frame else ("lower_region_change_at_2fps_plus_asr_segments"
                 if strategy == 'subtitle' else "whole_frame_change_at_2fps_plus_speech_and_timeline"),
-            'strategy': strategy,
+            'strategy': strategy, 'focus_frames': sorted(set(requested) & set(selected)),
+            'untargeted_ranges': len(ranges) - sum(i in selected for i in requested),
             "reviewed": False, 'reused_frame_count': reused_count,
             "frames": [available[index] for index in selected]}
 
@@ -215,7 +218,8 @@ def audio_files(item: dict, root: Path, start: float, end: float | None) -> list
 
 def prepare(task_id: str, root: Path = ROOT, *, images: bool = False, audio: bool = False,
             item_number: int | None = None, start: float = 0, end: float | None = None,
-            every_frame: bool = False, max_frames: int = 120, cached_only: bool = False) -> dict:
+            every_frame: bool = False, max_frames: int = 120, cached_only: bool = False,
+            plans: dict | None = None) -> dict:
     preparation_started = time.monotonic()
     if not math.isfinite(start) or start < 0 or (end is not None and (not math.isfinite(end) or end <= start)):
         raise ValueError("时间范围须为非负秒数，结束时间晚于开始时间")
@@ -240,6 +244,9 @@ def prepare(task_id: str, root: Path = ROOT, *, images: bool = False, audio: boo
         result = read_json(inside(root, item["result"]))
         entry = {"number": number, "id": item["id"], "text": item["text"], "result": item["result"],
                  "mode": "text", "gaps": []}
+        plan = plans.get(item['id']) if plans else None
+        if plan:
+            entry['focus'] = plan
         if images:
             try:
                 if item["id"] not in jobs:
@@ -253,17 +260,34 @@ def prepare(task_id: str, root: Path = ROOT, *, images: bool = False, audio: boo
                     entry['source_binding'] = 'legacy_unrecorded'
                     entry['gaps'].append({'capability': 'source_binding',
                         'error': '旧结果未记录音轨来源媒体哈希；画面只能作为同作品的辅助参考'})
-                entry["visual"] = cached_frames(path, result, root,
-                                          start=start, end=end, every_frame=every_frame, maximum=max_frames)
+                options = {'maximum': max_frames}
+                if plan:
+                    options.update(strategy=plan['strategy'], maximum=plan['maximum'], ranges=plan['ranges'],
+                                   preserve_timeline=plan['mode'] == 'analysis')
+                entry["visual"] = cached_frames(path, result, root, start=start, end=end,
+                                                every_frame=every_frame, **options)
                 if entry["visual"]["status"] == "prepared":
                     entry["mode"] = "text_and_images"
+                    if plan:
+                        entry['overview'] = focus.overview(entry['visual'], folder / str(number), root)
+                        left = entry['visual']['untargeted_ranges']
+                        if left:
+                            entry['gaps'].append({'capability': 'focus', 'error': f'{left} 个时段未命中画面，需按时码补核。'})
+                elif plan:
+                    entry['gaps'].append({'capability': 'images', 'error': '媒体没有视频画面。'})
             except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
                 entry["gaps"].append({"capability": "images", "error": acquisition.clean_failure({"message": str(exc)})["message"]})
         if audio:
             try:
                 entry["audio"] = audio_files(item, root, start, end)
                 entry["mode"] += "_and_audio"
-            except (OSError, ValueError, RuntimeError) as exc:
+                if plan:
+                    for part in entry['audio']:
+                        part['sha256'] = digest(inside(root, part['file']))
+                    entry['target_audio'] = focus.audio_windows(entry['audio'], plan, folder / str(number), root)
+                    if entry['target_audio']['omitted']:
+                        entry['gaps'].append({'capability': 'clips', 'error': '部分时段需使用完整音轨核查。'})
+            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
                 entry["gaps"].append({"capability": "audio", "error": str(exc)})
         if entry["gaps"]:
             report["status"] = "prepared_with_gaps"

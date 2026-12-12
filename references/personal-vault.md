@@ -2,6 +2,8 @@
 
 本指南由 cy-vault 管理，共用运行时的 `kb` 命令负责记录进度、范围与真实写入。命令供 Agent 使用，用户只需正常交流。安装子 Skill 本身不启用收录。
 
+工作模块的口播检索、博主研究和用户反馈见[创作资料](creative.md)。新稿或修订旧稿用 `prepare --no-save` 跳过本任务的知识积累和自动纠错学习，续办沿用标记。执行所需的原稿、检查记录和交付仍保留。其他已有任务用 `kb skip-task` 控制知识积累。
+
 ## 开始与范围
 
 首次介绍主动说明“可以建立生活、工作、学习知识库，在日常相关任务中结合资料并积累有用结果”，同时继续用户当前明确任务。只有用户选择配置后进入建档，不把新库建档变成媒体任务的前置条件。
@@ -61,7 +63,7 @@
 `kb context` 的 `profile` 保留原字段，新增 `read_only`、`source_path`、`modified_at`；`profile_supplement` 返回补充页及同样字段，两份正文各限 16,000 字符。`modified_at` 是文件修改时间，事实记录时间见正文。`profile_consistency` 提醒：说法不一致时向用户确认，不自动判定哪份正确。
 
 ```powershell
-& $dyRun kb skip-task '<task>'                  # 用户说“这次不保存”后，先记此项再做任务
+& $dyRun kb skip-task '<task>'                  # 已有任务 ID 时停用本任务的知识积累
 & $dyRun kb pause collection                   # 暂停日常自动积累
 & $dyRun kb resume collection                  # 用户要求恢复后
 & $dyRun kb unskip-task '<task>' --evidence '<恢复该任务保存的实际要求>'
@@ -130,4 +132,4 @@ pending / awaiting_target_writer 都表示尚未完全保存。本地磁盘不�
 
 ## 个人知识库衔接
 
-各入口在相关聊天和任务中调用只读 `kb context --task <稳定标识>`。未开启则继续原任务；启用后只在已授权方向内检索资料、保存明确的新事实、状态或目标变化、实际结果及可复用成果，并更新相关主题和索引。新库默认参与生活、工作、学习全部三方向；已有用户保留原收录范围，旧 `creative` 映射为 `work`，`pending_domains` 提示新方向未获授权。迁移目录或刷新入口不扩权；用户显式授权后按实际路径和作用范围运行 `kb enable --vault <existing-path> --scope <workspace|agent> --all-domains --evidence ...`。个人原话、事实、感受和未确认推测保持可辨；普通聊天不全量收录。用户说本次不保存时先 `kb skip-task`；交付前处理保存状态，失败保留待处理项并照常交付已完成成果。具体访谈和迁移规则见[个人知识库指南](personal-vault.md)和[个人知识方向](personal-domains.md)。
+各入口在相关聊天和任务中调用只读 `kb context --task <稳定标识>`。未开启则继续原任务；启用后只在已授权方向内检索资料、保存明确的新事实、状态或目标变化、实际结果及可复用成果，并更新相关主题和索引。新库默认参与生活、工作、学习全部三方向；已有用户保留原收录范围，旧 `creative` 映射为 `work`，`pending_domains` 提示新方向未获授权。迁移目录或刷新入口不扩权；用户显式授权后按实际路径和作用范围运行 `kb enable --vault <existing-path> --scope <workspace|agent> --all-domains --evidence ...`。个人原话、事实、感受和未确认推测保持可辨；普通聊天不全量收录。新旧校对任务要求不保存时用 `prepare --no-save`，其余类型的任务已有编号时用 `kb skip-task`。交付前处理保存状态，失败保留待处理项并照常交付已完成成果。具体访谈和迁移规则见[个人知识库指南](personal-vault.md)和[个人知识方向](personal-domains.md)。

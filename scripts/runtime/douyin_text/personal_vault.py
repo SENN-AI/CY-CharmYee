@@ -1102,6 +1102,9 @@ def collect(task_id, module, root=ROOT):
     from . import content, workflow
     require(root, module=module, task=task_id)
     module = canonical_domain(module)
+    from .proof import no_save
+    if no_save(task_id, root):
+        raise ValueError('本次任务已标记为不保存。')
     task = workflow.load(task_id, root)
     values, reviewed = content.originals(task, root), content.checked_content(task, 'review', root)
     # Stable material identity excludes recognition timestamps and task identifiers.
