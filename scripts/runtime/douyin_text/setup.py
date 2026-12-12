@@ -23,7 +23,7 @@ def workspace_entry(root: Path) -> Path:
         start, "## cy-charmyee 执行入口", "",
         f"抖音链接、分享文案、本地音视频和文稿任务先读 [cy-charmyee](<{(SKILL_ROOT / 'SKILL.md').as_posix()}>)，具体命令见同 Skill 的 references/runtime.md。",
         f"命令入口：`{(SKILL_ROOT / 'scripts/invoke.ps1').as_posix()}`；工作目录：`{root.as_posix()}`。",
-        "普通校对用 `prepare` 准备材料，当前 Agent 按实际能力核对后用 `finish` 交付。已有稿用 --text，续办用 --task。",
+        "普通校对按 references/suite.md 执行 `prepare --astra`、`crosscheck` 和 `finish`。已有稿用 --text，续办用 --task。",
         "媒体转写优先免登录获取公开素材，FFmpeg 提取音轨，默认用豆包语音 API。不使用网页转写、网页字幕或其他识别服务替代豆包。",
         "常规获取与抽帧在后台执行，不调用 Computer Use，不自行打开可见浏览器；失败仅报告实际原因。只有用户明确要求登录、验证或界面排障时才打开对应窗口。",
         "只有页面明确要求时提示登录或验证，不把缺少数据一律归为登录。Key 在本机窗口保存，禁止在聊天索要；已有文字稿直接处理，不调用识别。",

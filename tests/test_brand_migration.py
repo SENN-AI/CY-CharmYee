@@ -1,11 +1,7 @@
 from __future__ import annotations
 
 import ctypes
-import json
 import os
-from pathlib import Path
-import subprocess
-import sys
 import unittest
 from unittest.mock import patch
 
@@ -36,7 +32,7 @@ class NamingCompatibilityTests(WorkspaceCase):
         profile = vault / kb.PROFILE
         # Persist an earlier branding layout, including its actual integrity records.
         for path in (profile, vault / 'index.md', self.root / 'AGENTS.md'):
-            path.write_text(path.read_text(encoding='utf-8').replace('cy-', 'dyb-'), encoding='utf-8')
+            path.write_text(path.read_text(encoding='utf-8').replace('cy-vault', 'dyb-vault'), encoding='utf-8')
         marker = read_json(vault / '.cy-vault.json')
         marker['product'] = 'dyb-vault'
         write_json(vault / '.dyb-vault.json', marker)

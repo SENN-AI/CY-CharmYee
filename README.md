@@ -9,6 +9,10 @@
 [![License](https://img.shields.io/github/license/SENN-AI/CY-CharmYee)](https://github.com/SENN-AI/CY-CharmYee/blob/main/LICENSE)
 [![Release](https://img.shields.io/github/v/release/SENN-AI/CY-CharmYee)](https://github.com/SENN-AI/CY-CharmYee/releases/latest)
 
+> [!IMPORTANT]
+> **模型要求**　仅支持 Gemini 4、GPT-6.3 Astra 及各自系列的后续版本。
+> 在宿主中选择符合要求的模型。承意沿用当前会话，默认由豆包负责音频转写。
+
 在你电脑上运行的个人知识与决策伙伴，把你看到、听到、经历的变成随时能查的资料，做决定时调出相关依据，事后陪你复盘。
 
 资料可以来自链接、音视频、已有文稿和日常对话；视频文稿只是资料入口之一。你可以建立或接入知识库，搜索转写稿、校对稿和知识库索引中的页面（含决策记录），记录重要决定，并在复盘时回看预期与实际。已登记的外部个人画像只读引用，新了解到的情况可记入承意自己的知识库并标注来源。
@@ -39,9 +43,9 @@
 
 ### 知识库
 
-日常校对可用 [prepare 和 finish](references/runtime.md) 自动准备材料、生成含标点的差异记录并核对交付。支持[项目词库](references/lexicon.md#项目词库)和[分级疑点](references/suspects.md)。实际看图、回听、确认改动和标疑由当前 Agent 负责。已授权的工作知识库还可[整理账号研究，检索历史口播与明确反馈](references/creative.md)。
+日常校对先独立通读原稿，再对照程序疑点和可用的音画证据，最后核对改动与交付。详见[两轮校对流程](references/runtime.md)。支持[项目词库](references/lexicon.md#项目词库)和[分级疑点](references/suspects.md)。实际看图、回听、确认改动和标疑由当前 Agent 负责。已授权的工作知识库还可[整理账号研究，检索历史口播与明确反馈](references/creative.md)。
 
-建立或接入知识库后，可在已开启的范围内查找资料、积累明确的新事实和可复用成果、整理主题；新建库不会自动扫描历史任务。`search <词>` 可搜索转写稿、校对稿和知识库索引中的页面（含决策记录），按相关程度返回出处与片段。个人资料若登记为外部画像，只读引用；新增情况记入承意自己的知识库并标注来源。详见[个人知识库指南](references/personal-vault.md)和[全文搜索说明](references/search.md)。
+可以在[已有知识库中按目录只读查阅](references/creative.md)，无需迁移或启用自动收录。建立或接入知识库后，可在已开启的范围内查找资料、积累明确的新事实和可复用成果、整理主题；新建库不会自动扫描历史任务。`search <词>` 可搜索转写稿、校对稿和知识库索引中的页面（含决策记录），按相关程度返回出处与片段。个人资料若登记为外部画像，只读引用；新增情况记入承意自己的知识库并标注来源。详见[个人知识库指南](references/personal-vault.md)和[全文搜索说明](references/search.md)。
 
 ### 决策
 
@@ -69,7 +73,7 @@
 
 ## 安装
 
-**需要 Windows、可联网的环境，以及一个有本地文件和终端能力的 Agent。** 不需要提前安装 Python。当前默认用你自己的豆包语音服务识别音频；只有显式把 `asr_engine` 配置为 `local` 才用本地识别，[本地识别配置方法见此](references/local-asr.md#本地识别引擎)。豆包开通、计费和账户规则以服务页面为准。
+**需要 Windows、网络和能操作本地文件及终端的 Agent。** 安装前请确认当前会话满足[模型要求](#支持的模型与安装入口)。不需要提前安装 Python。当前默认用你自己的豆包语音服务识别音频；只有显式把 `asr_engine` 配置为 `local` 才用本地识别，[本地识别配置方法见此](references/local-asr.md#本地识别引擎)。豆包开通、计费和账户规则以服务页面为准。
 
 ### 方式一：交给 Agent
 
@@ -118,27 +122,25 @@
 
 </details>
 
-## Agent 兼容
+## 支持的模型与安装入口
 
-**一级：Claude Code、Codex。** 发布前在这两个 Agent 中做真实对话验收；本版本的真实会话验收尚未做。
+承意仅支持 Gemini 4、GPT-6.3 Astra 及各自系列的后续版本。以 **GPT-6.3 Astra** 为开发和回归基线，保留两轮校对、证据核查、项目隔离和授权检查。后续模型沿用[同一套回归标准](docs/RELEASING.md#升级-agent-模型)。
 
-**安装适配，社区支持：DeepSeek Harness、Gemini CLI、Cursor、OpenCode。** 能安装并共用同一套核心，不保证逐一验证。
-
-Skill 使用通用 `SKILL.md` 格式，但自动发现方式取决于各 Agent 的配置和版本。以下是安装器的 `-Agent` 选择：
+安装参数 `-Agent` 只决定安装位置和宿主如何发现 Skill。模型由宿主选择，承意不会自动切换。若 `doctor.agent.active_model` 为空，请在宿主中核对实际型号。
 
 | Agent 或方式 | 安装选择 | 说明 |
 |---|---|---|
 | 自动选择 | `auto` | 默认共享 `.agents/skills`；检测到已有 Claude 配置时尝试桥接，保留同名独立安装。 |
 | 共享 Skill 目录 | `shared` | 适合读取共享目录的 Agent。 |
 | DeepSeek Harness | `deepseek` | 提供安装适配。 |
-| Codex | `codex` | 一级 Agent。 |
-| Claude Code | `claude` | 一级 Agent。 |
+| Codex | `codex` | 提供安装适配。 |
+| Claude Code | `claude` | 提供安装适配。 |
 | Gemini CLI | `gemini` | 提供安装适配。 |
 | Cursor | `cursor` | 提供安装适配。 |
 | OpenCode | `opencode` | 提供安装适配。 |
 | 全部或自定义 | `all`／`custom` | 使用共享目录并尝试 Claude 桥接，或通过 `-SkillsRoot` 指定目录。 |
 
-有本地文件和终端能力的其他兼容 Agent，可读取 `SKILL.md` 并运行随包入口。使用方法和 `-Agent` 示例见 [INSTALL.md](INSTALL.md)。
+使用方法和 `-Agent` 示例见 [INSTALL.md](INSTALL.md)。
 
 ## 数据与限制
 

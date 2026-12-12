@@ -8,6 +8,11 @@ from .common import ROOT, artifact_lock
 def add_parser(commands):
     parser = commands.add_parser('creator', help='博主全量分析或独立批量下载；按作品保存与续跑')
     sub = parser.add_subparsers(dest='creator_command', required=True)
+    compare = sub.add_parser('compare', help='按已有公开统计对照发布文案与反例，不刷新主页')
+    compare.add_argument('tasks', nargs='+')
+    compare.add_argument('--metric', required=True)
+    compare.add_argument('--phrase', required=True)
+    compare.set_defaults(cached_only=True)
     plan = sub.add_parser('plan', help='建立博主任务，不下载、不提交付费识别')
     plan.add_argument('source')
     plan.add_argument('--mode', choices=('analyze', 'download'), required=True)
@@ -81,6 +86,9 @@ def add_parser(commands):
 
 def dispatch(args):
     name = args.creator_command
+    if name == 'compare':
+        from .research import compare
+        return compare(args.tasks, args.metric, args.phrase)
     if name == 'plan':
         return creator.plan(args.source, mode=args.mode, quality=args.quality, instruction=args.instruction,
                             images=args.images, parallel_vision=args.parallel_vision)

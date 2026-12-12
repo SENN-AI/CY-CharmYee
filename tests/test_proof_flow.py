@@ -84,6 +84,37 @@ class ProofFlow(unittest.TestCase):
         write_json(file, {'name': name, 'keywords': keywords, 'terms': terms})
         return self.cli('lexicon', 'project', '--file', file)
 
+    def test_astra_independent_then_checked_delivery(self):
+        raw = self.text('示例.txt', '先检查按建布局。')
+        p = self.cli('prepare', '--astra', '--text', raw, '--no-save')
+        self.assertEqual('gpt-6.3-astra', p['agent']['baseline'])
+        self.assertIsNone(p['agent']['active_model'])
+        self.assertEqual('先检查按建布局。', p['items'][0]['text'])
+        self.assertNotIn('suspects', json.dumps(p))
+        args = ('crosscheck', p['id'], '--file', p['first'])
+        ticket = self.root / p['first']
+        form = read_json(ticket)
+        self.cli(*args, success=False)
+        self.cli('finish', p['id'], '--file', ticket.with_name('review.json'), success=False)
+        form['items'][0].update(read=True, questions=['并不存在'])
+        write_json(ticket, form)
+        self.cli(*args, success=False)
+        form['items'][0]['questions'] = ['按建']
+        write_json(ticket, form)
+        second = self.cli(*args)
+        self.assertEqual(second['items'], self.cli(*args)['items'])
+        self.assertIn('suspects', second['items'][0])
+        self.save_form(second, basis='布局指按键')
+        (self.root / second['items'][0]['draft']).write_text('先检查按键布局。', encoding='utf-8')
+        result = self.finish(second)
+        self.assertTrue(result['review_completed'])
+        self.assertEqual(1, result['summary'][0]['changes'])
+        self.assertTrue(self.finish(second)['reused'])
+        form['items'][0]['questions'] = []
+        write_json(ticket, form)
+        self.finish(second, success=False)
+        self.assertEqual('先检查按建布局。', raw.read_text(encoding='utf-8'))
+
     def test_text_diff_evidence_delivery_replay_and_revision(self):
         raw = '她提到 SnowTree，价格 20 元'
         path = self.text('a.txt', raw)
@@ -164,6 +195,20 @@ class ProofFlow(unittest.TestCase):
                         '-ar', '16000', segment], check=True, timeout=20)
         write_json(audio / 'chunks.json', [{'file': segment.name, 'offset': 0, 'duration': 3,
                                              'sha256': digest(segment)}])
+        independent = self.cli('prepare', movie, '--images', '--audio', '--mode', 'product', '--astra')
+        first = self.root / independent['first']
+        form = read_json(first)
+        form['items'][0].update(read=True, questions=['48 元'], windows=[[1, 2]])
+        write_json(first, form)
+        check = self.cli('crosscheck', independent['id'], '--file', first)
+        extra = read_json(self.root / check['items'][0]['extra'][0]['file'])['items'][0]
+        self.assertTrue(extra['visual']['frames'])
+        self.assertTrue(extra['target_audio']['clips'])
+        self.assertFalse(extra['target_audio']['clips'][0]['listened'])
+        self.save_form(check)
+        checked = self.finish(check)
+        self.assertEqual([], checked['summary'][0]['checked']['frames'])
+        self.assertEqual([], checked['summary'][0]['checked']['listened'])
         prep = self.cli('prepare', movie, '--images', '--audio', '--mode', 'product', '--max-frames', '6')
         media = read_json(self.root / prep['media'])['items'][0]
         self.assertEqual([], media['gaps'])
@@ -211,6 +256,10 @@ class ProofFlow(unittest.TestCase):
         results = self.cli('kb', 'brief', '--project', '教学号', '--query', '速度 开头')
         self.assertEqual(1, len(results['results']))
         self.assertEqual({'approved', 'rejected'}, {x['kind'] for x in results['feedback']})
+        style = self.cli('kb', 'style', '--project', '教学号')
+        self.assertEqual({'保留反问', '少做空洞总结'}, {row['point'] for row in style['items']})
+        self.assertFalse(self.cli('kb', 'style', '--project', '其他项目')['items'])
+        self.assertFalse(self.cli('kb', 'style', '--project', '教学号', '--task', done['id'])['items'])
         self.assertEqual([], self.cli('kb', 'brief', '--project', '其他项目', '--query', '速度')['results'])
         self.assertFalse(self.cli('kb', 'brief', '--task', done['id'], '--project', '教学号', '--query', '速度')['results'])
         followup = self.cli('prepare', '--text', self.text('next.txt', '第二集讲精度'), '--query', '速度')

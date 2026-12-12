@@ -4,7 +4,7 @@
 
 ## 建立与执行任务
 
-单条默认用[核心流程](runtime.md)的 `prepare` 与 `finish`。只要机器原稿或沿用旧流程时，`quick` 串起 `plan`、`confirm`（只转写）、`run`。文件里全是链接时会按输入列表判断，明确为文稿则用 `prepare --text` 或 `plan-text` 原样导入。
+单条默认用[核心流程](runtime.md)的 `prepare --astra`、`crosscheck` 与 `finish`。只要机器原稿或沿用旧流程时，`quick` 串起 `plan`、`confirm`（只转写）、`run`。文件里全是链接时会按输入列表判断，明确为文稿则用 `prepare --astra --text` 或 `plan-text` 原样导入。
 
 ```powershell
 & $dyRun quick '<作品链接、分享文案或本地文件>'
@@ -47,7 +47,7 @@ JSON 统一出口保证 `tell_user` 始终存在且是字符串；没有要转�
 
 ## Agent 接力
 
-识别或导入后，正常任务进入 `awaiting_review`。豆包和本地媒体任务都自动准备[疑点清单](suspects.md)。用 `prepare --task <task>` 复用成功项，按实际能力加 `--images`、`--audio`，完整分析加 `--mode analysis`。实际校对后按[校对单](content.md#校对检查记录)执行 `finish`。它已经登记校对并核对交付，后续分析、改写或编译按原任务目的继续。
+识别或导入后，正常任务进入 `awaiting_review`。豆包和本地媒体任务都自动准备[疑点清单](suspects.md)。用 `prepare --astra --task <task>` 复用成功项，按实际能力加 `--images`、`--audio`，完整分析加 `--mode analysis`。先按[共用规则](suite.md)独立通读和交叉核查，实际校对后按[校对单](content.md#校对检查记录)执行 `finish`。它已经登记校对并核对交付，后续分析、改写或编译按原任务目的继续。
 
 以下旧流程保留给手工登记、历史稿和定点核查。`run`、`show` 返回 `results[].suspects` 的文件路径与各类数量，任务级 `suspects` 汇总计数；旧结果可用 `suspects <task>` 补算。先读清单和相关正文，按[三类校对边界](content.md#校对边界)及[当前会话的实际能力](review-capabilities.md)，针对需要的范围用 `prepare-review` 准备材料并实际完成校对；用户明确只看已有材料时加 `--cached-only`，缺失则报告，不联网补取。另存每条正文文件，再依 results 顺序传递多个 `--file`。准备材料不会调用 ASR 或登记完成状态：
 

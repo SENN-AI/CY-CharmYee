@@ -69,7 +69,14 @@ def add_parser(sub):
 def dispatch(args, root=ROOT):
     action = args.kb_command
     from . import creative
+    if action == 'style':
+        return creative.style(args.project, args.task, args.limit, root)
     if action == 'brief':
+        if args.library:
+            from .library import lookup
+            return lookup(args, root)
+        if args.related:
+            raise ValueError('相关词只用于指定目录的只读查询。')
         return creative.brief(args.query, args.project, args.task, args.limit, root)
     if action == 'status':
         return kb.status(root)

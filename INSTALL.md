@@ -1,5 +1,7 @@
 # 安装承意：给用户和 Agent
 
+**模型要求**　仅支持 Gemini 4、GPT-6.3 Astra 及各自系列的后续版本。请先在宿主中选择模型，再安装 Skill。
+
 承意 CY-CharmYee 在 Windows 本机运行。可以使用 [GitHub 仓库](https://github.com/SENN-AI/CY-CharmYee)的源码或正式 Release 安装 ZIP。用户不需要预先安装 Python；安装器会尝试准备运行环境。当前默认使用用户自己的豆包语音服务识别音频；只有显式将 `asr_engine` 配置为 `local` 才使用本地识别，[本地识别配置方法见此](references/local-asr.md#本地识别引擎)。豆包开通和计费以服务页面为准。
 
 1.6.0 起使用承意品牌，安装包名为 `cy-charmyee-windows-v<版本>.zip`，包内根目录及 `bundle.json` 的 `name` 均为 `cy-charmyee`。旧 v1.5.0 资产 `dyb-douyinbrain-windows-v1.5.0.zip` 保留原名；首次跨品牌迁移需运行新安装器，不能通过旧更新器直接安装新品牌包。详见[品牌迁移](references/brand-migration.md)和 [1.6.0 版本说明](docs/releases/v1.6.0.md)。
@@ -24,11 +26,11 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File '.\scripts\install.ps1'
 
 套件一次安装总入口和六个子 Skill：源码及安装包将子 Skill 放在 `skills/`；安装后六个子 Skill 与总入口是同级独立目录，总入口内不保留嵌套的子入口，避免递归发现时重复显示。共用清单核对各入口的一致性。它们共用一套工作目录、配置与更新，不需逐个安装或配置；实际安装结果和自动发现情况须按本机及宿主验证。[套件说明](references/suite.md)列出名称和路由，单个子入口通过自己的 `guide` 定位共用运行时。
 
-## Agent 兼容分级
+## 宿主与模型选择
 
-**一级：Claude Code、Codex。** 发布前在这两个 Agent 中做真实对话验收；本版本的真实会话验收尚未做。
+运行 `doctor` 可查看 `agent.minimum_models` 中的模型要求和 `agent.baseline` 中的回归基线。
 
-**安装适配，社区支持：DeepSeek Harness、Gemini CLI、Cursor、OpenCode。** 能安装并共用同一套核心，不保证逐一验证。
+安装参数 `-Agent` 只决定安装位置和宿主如何发现 Skill。模型由宿主选择，承意不会自动切换。若 `doctor.agent.active_model` 为空，请在宿主中核对实际型号。
 
 默认 `-Agent auto` 安装到当前用户的 `.agents/skills/cy-charmyee`，检测到已有 Claude 配置时尝试建立对应桥接；已有同名独立安装会保留。所有入口使用相同的核心引擎。安装器的 `-Agent` 参数为 `auto`、`shared`、`deepseek`、`codex`、`claude`、`gemini`、`cursor`、`opencode`、`all` 或 `custom`：
 

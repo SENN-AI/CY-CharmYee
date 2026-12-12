@@ -120,6 +120,9 @@ def _render(task_id, items, gaps):
                       '实看帧 ' + (_quote(checked['frames']) if checked['frames'] else '无'),
                       '回听区间（秒） ' + (_quote(checked['listened']) if checked['listened'] else '未回听'),
                       '未解疑点 ' + ('、'.join(item['unresolved']) or '无未解疑点')])
+        if 'independent' in item:
+            step = item['independent']
+            lines.append('首读待核对原词 ' + _quote(step['questions']) + '，补核区间 ' + _quote(step['windows']))
         if not checked['frames'] and not checked['overview'] and not checked['listened']:
             lines.append('仅文本校对，未独立核实画面和原音。')
         if checked['gaps'] or item['notices']:
@@ -134,12 +137,17 @@ def _render(task_id, items, gaps):
     return '\n'.join(lines) + '\n'
 
 
-def _load(task, file, root):
+def check_path(task, file, root, name):
     path = inside(root, file)
     checks = workflow.task_path(task['id'], root).parent / 'checks'
-    if (path.parent.parent != checks or path.name != 'review.json'
+    if (path.parent.parent != checks or path.name != name
             or not re.fullmatch('proof-[a-f0-9]{16}', path.parent.name)):
         raise ValueError('请使用本任务 prepare 返回的原校对单。')
+    return path
+
+
+def _load(task, file, root):
+    path = check_path(task, file, root, 'review.json')
     form = read_json(path)
     if not isinstance(form, dict) or form.get('task') != task['id']:
         raise ValueError('校对单所属任务不符。')
@@ -154,10 +162,17 @@ def _load(task, file, root):
     for rows in (form.get('items'), basis['items'], media['items']):
         if not isinstance(rows, list) or [e.get('id') for e in rows if isinstance(e, dict)] != ids or len(rows) != len(ids):
             raise ValueError('校对单须逐条对应本批原始顺序。')
+    snapshot = None
+    if basis.get('protocol'):
+        from . import astra
+        snapshot = astra.verify(path.parent, basis, media, root)
     checked = [_assess(row, item, materials, root)
                for row, item, materials in zip(form['items'], basis['items'], media['items'])]
+    if snapshot:
+        for item, step in zip(checked, snapshot['items'], strict=True):
+            item['independent'] = step
     token = proof.fingerprint([digest(path), [x['draft_hash'] for x in checked]])
-    return basis, checked, token, checks
+    return basis, checked, token, path.parent.parent
 
 
 def _record(task, basis, items, token, folder, root):

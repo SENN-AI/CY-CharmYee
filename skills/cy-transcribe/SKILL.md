@@ -6,8 +6,4 @@ license: MIT
 
 # CY-transcribe · 转写与校对
 
-先运行 `& '<当前子 Skill>/scripts/invoke.ps1' guide`。成功后读取 JSON 的 `references.suite`，失败或非零退出报告并停止，不猜共享路径。后续命令用此入口透传。
-
-单条读 `references.runtime`、`references.content` 和共享目录的 `references/review-capabilities.md`。执行 `prepare`，逐条核查并填写校对单，执行 `finish`，核对版本与实际交付。无需加载总入口。
-
-已有文字不识别。SRT 另存并保留未要求更改的结构，读 `references/content-writing.md`。批量或字幕导出读 `references/tasks.md`，校对字幕用 `export-srt --reviewed`。只要机器原文则标明未校对。
+先用本目录 `scripts/invoke.ps1 guide`，失败即报错停止。成功后读返回的 `references.suite`，后续通过同一入口执行。单条校对遵循共用规则。批量、字幕导出看 `references.tasks`，校对版用 `export-srt --reviewed`。已有 SRT 按共享目录 `references/content-writing.md` 另存并保留原时码。

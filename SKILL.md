@@ -6,21 +6,11 @@ license: MIT
 
 # 承意 · CY-CharmYee
 
-承你所想，会你所意。
+仅支持 Gemini 4、GPT-6.3 Astra 及各自系列的后续版本。
 
-先读[共用规则](references/suite.md)。明确任务直接做，只问会改变执行范围的缺项。显式调用本入口可直接处理支持的单项任务，无需加载子入口。
+用本目录 `scripts/invoke.ps1`，先读[共用规则和校对入口](references/suite.md)。按用户要的成品选路线，能直接做就开始。
 
-单条转写或校对再读[运行](references/runtime.md)、[校对交付](references/content.md)、[实际能力](references/review-capabilities.md)。用 `prepare` 准备材料，实际核对后用 `finish` 验证交付。只要机器原文时按运行指南办理。
-
-## 按需路由
-
-| 请求 | 入口与细则 |
-|---|---|
-| 转写、字幕、导出 | `cy-transcribe`，多条或字幕读[任务流程](references/tasks.md) |
-| 单条或博主分析 | `cy-analyze`，[分析接力](references/tasks.md#agent-接力)或[博主](references/creator.md) |
-| 主页视频下载 | `cy-download`，[获取范围与画质](references/creator.md) |
-| 结合已授权资料新写口播、改稿、压缩 | `cy-write`，[创作复用](references/creative.md)、[文稿改写](references/content-writing.md) |
-| 承意建库、访谈、设置、复盘 | `cy-vault`，[个人知识库](references/personal-vault.md)、[决策](references/decisions.md) |
-| 授权归档、编译、创作积累 | `cy-knowledge`，[知识整理](references/knowledge.md)、[创作复用](references/creative.md) |
-| 全文检索、关联旧任务 | [搜索](references/search.md)、[组合](references/work.md) |
-| 安装、迁移、修复或更新 | [安装](INSTALL.md)、[配置](references/setup.md)、[版本升级](references/runtime.md#版本检查与升级)、[来源](references/sources.md) |
+- 单条文字、媒体校对按共用规则。批量、字幕或分析看[任务](references/tasks.md)。主页研究或下载看[博主](references/creator.md)。
+- 写稿看[改写](references/content-writing.md)，复用历史、选题去重和反馈看[创作](references/creative.md)。
+- 归档看[知识整理](references/knowledge.md)，建库看[个人知识库](references/personal-vault.md)，查旧稿看[搜索](references/search.md)，复盘看[决定](references/decisions.md)。
+- 跨任务看[组合](references/work.md)，中断看[续办](references/continuation.md)。安装、配置、更新分别看[安装](INSTALL.md)、[设置](references/setup.md)、[运行](references/runtime.md)。

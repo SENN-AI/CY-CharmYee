@@ -4,7 +4,7 @@ import json
 import subprocess
 from pathlib import Path
 
-from .common import ROOT, config, digest, inside, now, read_json, safe_name, write_json
+from .common import ROOT, config, digest, inside, now, read_json, write_json
 from .workflow import load, save
 
 
@@ -79,6 +79,35 @@ def prepare(task: dict, root: Path = ROOT, *, pages: list[dict] | None = None,
     if not manifest_path.exists():
         write_json(manifest_path, manifest)
     return manifest_path, manifest
+
+
+def stage(task_id: str, root: Path = ROOT, *, pages: list[dict]) -> dict:
+    from . import personal_vault
+    from .common import artifact_lock
+    task = load(task_id, root)
+    if task.get('publication') or task.get('status') in {'published', 'publishing', 'publication_unknown'}:
+        raise ValueError('任务已有发布事务，请先核对原回执。')
+    target = config(root).get('vault_root')
+    if not target or not Path(target).is_dir():
+        raise ValueError('请先配置实际目标库。')
+    folder = inside(root, f'runs/{task_id}/handoff')
+    with artifact_lock(folder):
+        manifest, plan = prepare(task, root, pages=pages, staging_root=folder)
+        files = []
+        for row in plan['files']:
+            staged = inside(manifest.parent, row['source'])
+            destination = inside(Path(target), row['target'])
+            if not row['expected_sha256'] and destination.exists():
+                raise ValueError('目标文件已经存在，请核对已有材料，避免覆盖。')
+            files.append({**row, 'sha256': digest(staged)})
+        receipt = {'status': 'awaiting_target_writer', 'published': False, 'task': task_id,
+                   'vault': str(Path(target).resolve()), 'rules': personal_vault.rules(Path(target)),
+                   'manifest': str(manifest), 'manifest_sha256': digest(manifest), 'files': files}
+        check = manifest.with_name('verification.json')
+        if check.exists() and read_json(check) != receipt:
+            raise ValueError('暂存内容或目标规则已发生变化，保留现场。')
+        write_json(check, receipt)
+        return receipt
 
 
 def publish(task_id: str, root: Path = ROOT, *, pages: list[dict] | None = None) -> dict:

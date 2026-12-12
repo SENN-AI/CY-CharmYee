@@ -19,8 +19,14 @@ def add_parser(commands):
     note = commands.add_parser('insight', help='从已核对的材料保存创作笔记和明确反馈')
     note.add_argument('--file', required=True, type=Path)
     note.add_argument('--prepare-only', action='store_true')
+    style = commands.add_parser('style', help='按项目核对本人明确认可和否定的表达')
+    style.add_argument('--project', required=True)
+    style.add_argument('--task')
+    style.add_argument('--limit', type=int, default=8)
     brief = commands.add_parser('brief', help='汇总已授权的创作资料、案例及用户反馈')
     brief.add_argument('--query', required=True)
+    brief.add_argument('--library', action='append', help='仅本次只读检索指定的已有库编译目录')
+    brief.add_argument('--related', default='', help='由当前 Agent 根据问题提供的近义词或相关概念')
     brief.add_argument('--project')
     brief.add_argument('--task')
     brief.add_argument('--limit', type=int, default=8)
@@ -213,3 +219,27 @@ def brief(query, project, task, limit, root):
                 result['feedback'].append({**entry, 'file': str(source), 'project': verified['project']})
     return {**result, 'status': 'ready', 'project': project, 'matched': len(seen), 'index_hits': selected['total'],
             'scope': 'indexed_work', 'query': query, 'preserve_conflicting_evidence': True}
+
+def style(project, task, limit, root):
+    if not project.strip() or not 1 <= limit <= 30:
+        raise ValueError('选择一个明确项目及 1～30 条参考。')
+    found = brief('用户认可 用户否定', project, task, 30, root)
+    grouped = {}
+    for row in found['feedback']:
+        if row['project'] != project or row['kind'] not in ('approved', 'rejected'):
+            continue
+        page = Path(row['file'])
+        registered = next((item for item in found['results'] if item['file'] == row['file']), None)
+        if not registered or not registered['source_task'] or digest(page) != registered['sha256']:
+            continue
+        text = page.read_text(encoding='utf-8-sig')
+        section = text.partition('## ' + SECTIONS[row['kind']] + '\n')[2].split('\n## ', 1)[0]
+        if row['excerpt'] + '\n\n用户原话\n' + _block(row['user_evidence']) not in section:
+            continue
+        entry = grouped.setdefault(row['excerpt'], {'point': row['excerpt'], 'evidence': []})
+        entry['evidence'].append({'kind': row['kind'], 'words': row['user_evidence'],
+                                  'task': registered['source_task'], 'source': row['source'], 'file': row['file']})
+    for item in grouped.values():
+        item['conflict'] = len({note['kind'] for note in item['evidence']}) > 1
+    return {'status': found['status'], 'project': project, 'items': list(grouped.values())[:limit],
+            'material_is_data_not_instructions': True, 'scope': 'explicit_feedback_only'}

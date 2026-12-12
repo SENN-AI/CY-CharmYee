@@ -171,6 +171,13 @@ def record(work_id, step_id, result, root=ROOT):
     if state not in STATES:
         raise ValueError('步骤状态应为 pending、running、completed、partial 或 blocked')
     summary = _text(result.get('summary'), '结果或缺口说明')
+    memo = {}
+    for k in ('hypotheses', 'open_questions'):
+        if k in result:
+            values = result[k]
+            if not isinstance(values, list) or not all(isinstance(v, str) and v.strip() for v in values):
+                raise ValueError('假设和未解问题应使用文本列表。')
+            memo[k] = values
     coverage = result.get('coverage', '')
     if state in ('completed', 'partial'):
         coverage = _text(coverage, '实际范围')
@@ -196,6 +203,7 @@ def record(work_id, step_id, result, root=ROOT):
         value['events'].append({'at': now(), 'action': 'record', 'step': step_id,
                                 'previous': {k: copy.deepcopy(step[k]) for k in ('status', 'summary', 'coverage', 'artifacts')},
                                 'status': state})
+        step.update(memo)
         step.update(status=state, summary=summary, coverage=coverage, artifacts=files, input_snapshot=snapshot, recorded_at=now())
         _save(value, root)
     return show(work_id, root)
@@ -218,11 +226,33 @@ def list_works(root=ROOT, *, task_id=None, limit=20):
     return {'status': 'listed', 'works': rows[:limit], 'total': len(rows), 'cloud_asr_called': False}
 
 
+def next_steps(work_id, root=ROOT):
+    value = show(work_id, root)
+    changed = [name for name, sha in value['input_fingerprints'].items()
+               if not Path(name).is_file() or digest(Path(name)) != sha]
+    steps = []
+    for s in value['steps']:
+        native_issues = [t['id'] for t in s['native_status'] if t['status'] == 'unavailable']
+        ready = s['ready'] and not changed and not native_issues and s['status'] != 'blocked'
+        entry = {k: s[k] for k in ('id', 'skill', 'instruction', 'effective_status', 'blocked_by',
+                                   'summary', 'coverage', 'artifact_issues', 'dependency_issues',
+                                   'hypotheses', 'open_questions') if s.get(k)}
+        entry['ready'] = ready
+        entry['native'] = [{'id': t['id'], 'status': t['status']} for t in s['native_status']]
+        entry['sources'] = [a['file'] for a in s['source_artifacts']]
+        entry['artifacts'] = [a['file'] for a in s['artifacts'] if a['valid']]
+        steps.append(entry)
+    return {'id': value['id'], 'status': 'stale' if changed else value['status'], 'request': value['request'],
+            'changed_inputs': changed, 'steps': steps, 'ready_steps': [s['id'] for s in steps if s['ready']],
+            'authorization': value['authorization'], 'cloud_asr_called': False}
+
+
 def add_parser(sub):
     group = sub.add_parser('work', help='组合任务记录；不自动执行或授权业务步骤')
     commands = group.add_subparsers(dest='work_command', required=True)
     commands.add_parser('create').add_argument('--file', type=Path, required=True)
     commands.add_parser('show').add_argument('work')
+    commands.add_parser('next').add_argument('work')
     listing = commands.add_parser('list')
     listing.add_argument('--task')
     listing.add_argument('--limit', type=int, default=20)
@@ -237,6 +267,8 @@ def add_parser(sub):
 def dispatch(args):
     if args.work_command == 'create':
         return create(read_json(args.file))
+    if args.work_command == 'next':
+        return next_steps(args.work)
     if args.work_command == 'show':
         return show(args.work)
     if args.work_command == 'list':

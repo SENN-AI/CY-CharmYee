@@ -154,14 +154,18 @@ def indexed_files(vault):
     index = vault / 'index.md'
     if not index.is_file():
         return set()
-    found = set()
+    from .library import safe_path, wiki_pages
+    if index.is_symlink() or index.is_junction():
+        raise ValueError('不能通过链接读取库索引。')
+    text = index.read_text(encoding='utf-8-sig')
+    found = set(wiki_pages(vault, text))
     # Accept Markdown titles, angle-wrapped destinations and parentheses in names.
     pattern = r'''\[[^\]]*\]\(\s*(?:<([^>]+)>|((?:[^\s()]|\([^()]*\))+))(?:\s+(?:"[^"]*"|'[^']*'|\([^()]*\)))?\s*\)'''
-    for angled, plain in re.findall(pattern, index.read_text(encoding='utf-8-sig')):
+    for angled, plain in re.findall(pattern, text):
         link = angled or plain
         try:
-            found.add(inside(vault, unquote(link.split('#')[0])))
-        except ValueError:
+            found.add(safe_path(vault, unquote(link.split('#')[0])))
+        except (OSError, ValueError):
             continue
     return found
 
