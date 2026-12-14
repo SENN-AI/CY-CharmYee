@@ -15,12 +15,13 @@ import re
 import shutil
 import time
 import uuid
-from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import asr, catalog, creator_files, douyin_browser, media, workflow
+from . import catalog, creator_files, douyin_browser, media, workflow
 from .common import ROOT, artifact_lock, digest, inside, now, read_json, relative, write_json
+from .workspace import creator_folder
 
 ANALYSIS_SCHEMA = 'creator-analysis-1'
 DEFAULT_INSTRUCTION = '分析账号定位、内容特点、选题方向及随时间的变化，所有结论附作品依据。'
@@ -146,7 +147,7 @@ def plan(source, *, mode='analyze', quality=None, instruction=DEFAULT_INSTRUCTIO
             'capabilities': {'images': bool(images), 'parallel_vision': bool(parallel_vision and images)},
             'status': 'needs_discovery', 'discovery': {'complete': False, 'pages': 0},
             'items': {}, 'authorizations': [], 'timing': {}, 'report': None,
-            'speech_task': {'asr_pending': True}}
+            'speech_task': {'asr_profile': 'host-v1', 'asr_engine': 'host'}}
     if task['quality'] not in ('best', 'compact'):
         raise ValueError('quality must be best or compact')
     save(task, root)
@@ -241,186 +242,7 @@ def speech_job(post, asset=None):
 def cached_speech(post, root):
     if post['kind'] != 'video':
         return {'status': 'not_applicable'}
-    result = workflow.cached_result(speech_job(post), speech_task(post), root)
-    if result:
-        return result
-    folder = root / '.cache' / post['id'] / workflow.version_for(speech_task(post))
-    no_speech = folder / 'no-speech.json'
-    if no_speech.is_file():
-        return read_json(no_speech)
-    return None
-
-
-def prior_requests(post, root):
-    folder = root / '.cache' / post['id'] / workflow.version_for(speech_task(post))
-    return [read_json(p) for p in sorted(folder.glob('chunk-*.json'))]
-
-
-def usage(task, root, *, price_per_hour=None, item_ids=None):
-    state = book(task, root)
-    candidates, reusable, blocked, seconds, unknown = [], [], [], 0.0, 0
-    posts = records(task, root)
-    if item_ids is not None and not set(item_ids).issubset({p['id'] for p in posts}):
-        raise ValueError('指定的作品不在本次清单内')
-    for post in posts:
-        if item_ids is not None and post['id'] not in item_ids:
-            continue
-        if post['kind'] != 'video' or task['mode'] != 'analyze':
-            continue
-        try:
-            cached = cached_speech(post, root)
-            if cached:
-                reusable.append(post['id'])
-                continue
-        except (OSError, ValueError, RuntimeError) as exc:
-            blocked.append({'id': post['id'], 'reason': 'cache', 'error': str(exc)})
-            continue
-        item = state['items'].get(post['id'], {})
-        material = item.get('media', {}) if item.get('media_fingerprint') == post['media_fingerprint'] else {}
-        asset = material.get('asset', {})
-        if asset and not asset.get('has_audio'):
-            reusable.append(post['id'])
-            continue
-        previous = prior_requests(post, root)
-        retry_required = any(p.get('status') != 'succeeded' for p in previous)
-        duration = asset.get('duration') if asset.get('duration') is not None else post.get('duration')
-        known = sum(float(p.get('audio_duration', 0)) for p in previous if p.get('status') == 'succeeded')
-        remaining = max(0, duration - known) if duration is not None else None
-        if remaining is None:
-            unknown += 1
-        else:
-            seconds += remaining
-        candidates.append({'id': post['id'], 'media_fingerprint': post['media_fingerprint'],
-                           'estimated_audio_seconds': remaining, 'retry_required': retry_required})
-    quote_basis = {'items': candidates, 'asr_profile': workflow.profile_for(task.get('speech_task', {})), 'mode': task['mode'],
-                   'selected_ids': sorted(item_ids) if item_ids is not None else None}
-    quote = {'token': catalog.fingerprint(quote_basis), **quote_basis,
-             'new_or_remaining_items': len(candidates), 'reusable_items': len(reusable),
-             'known_audio_seconds': round(seconds, 3), 'unknown_duration_items': unknown,
-             'blocked': blocked, 'visual_capable': task['capabilities']['images'],
-             'discovery_complete': task['discovery'].get('complete', False),
-             'currency': None, 'estimated_cost': None, 'price_per_hour': price_per_hour,
-             'note': '数量与时长仅针对当前已发现作品；估算不是账单。未知时长不计入已知总量。'}
-    if price_per_hour is not None:
-        if price_per_hour < 0:
-            raise ValueError('单价不能为负数')
-        if not unknown:
-            quote['estimated_cost'] = round(seconds / 3600 * price_per_hour, 4)
-        quote['price_source'] = 'user_supplied_applicable_unit_price'
-    return quote
-
-
-def preflight(task_id, *, price_per_hour=None, item_ids=None, root=ROOT):
-    task = load(task_id, root)
-    require_online_task(task)
-    if task.get('speech_task', {}).get('asr_pending'):
-        workflow.pin_asr(task['speech_task'], root)
-        save(task, root)
-    quote = usage(task, root, price_per_hour=price_per_hour, item_ids=item_ids)
-    write_json(task_path(task_id, root).parent / 'usage.json', quote)
-    write_json(task_path(task_id, root).parent / 'usage' / (quote['token'] + '.json'), quote)
-    return {'task': task_id, 'status': 'usage_preview', 'usage': quote,
-            'workspace': str(root), 'cloud_asr_called': False}
-
-
-def authorize(task_id, token, evidence, *, max_audio_seconds=None, root=ROOT):
-    if not evidence.strip():
-        raise ValueError('需要用户实际授权整批付费转写的原话')
-    task = load(task_id, root)
-    require_online_task(task)
-    with artifact_lock(account_dir(task, root)):
-        task = load(task_id, root)
-        if task['mode'] != 'analyze':
-            raise ValueError('下载模式不需要、也不会提交语音识别')
-        if not task['capabilities']['images']:
-            raise ValueError('尚未确认当前 Agent 的实际看图能力，不能将本任务承诺为完整视觉分析')
-        if not re.fullmatch(r'[0-9a-f]{64}', token):
-            raise ValueError('用量预览标识无效')
-        preview_file = task_path(task_id, root).parent / 'usage' / (token + '.json')
-        if not preview_file.is_file():
-            raise ValueError('请先展示本批用量预览')
-        preview = read_json(preview_file)
-        quote = usage(task, root, item_ids=preview.get('selected_ids'))
-        if quote['token'] != token:
-            raise ValueError('作品或识别状态发生变化，请重新展示用量后确认')
-        if max_audio_seconds is not None and max_audio_seconds < 0:
-            raise ValueError('识别用量上限不能为负数')
-        task['authorizations'].append({'quote': token, 'evidence': evidence, 'at': now(),
-            'items': [{'id': p['id'], 'media_fingerprint': p['media_fingerprint']} for p in quote['items']],
-            'estimated_audio_seconds': quote['known_audio_seconds'],
-            'unknown_duration_items': quote['unknown_duration_items'],
-            'max_audio_seconds': max_audio_seconds, 'reserved_audio_seconds': 0,
-            'reservations': []})
-        save(task, root)
-    return summary(task, root)
-
-
-def _consent(task, post):
-    for permission in reversed(task['authorizations']):
-        if any(p['id'] == post['id'] and p['media_fingerprint'] == post['media_fingerprint'] for p in permission['items']):
-            return permission
-    return None
-
-
-def _reserve(task, post, asset, root):
-    consent = _consent(task, post)
-    if consent is None:
-        return False
-    duration = asset.get('duration')
-    if duration is None:
-        raise RuntimeError('下载后仍无法确定音频时长，尚未提交识别')
-    receipts = prior_requests(post, root)
-    prior = sum(float(p.get('audio_duration', 0)) for p in receipts if p.get('status') == 'succeeded')
-    amount = max(0, duration - prior)
-    if consent.get('max_audio_seconds') is not None and consent['reserved_audio_seconds'] + amount > consent['max_audio_seconds']:
-        raise RuntimeError('本批识别用量达到用户设定上限，尚未提交此作品')
-    consent['reserved_audio_seconds'] += amount
-    reservation = {'id': post['id'], 'seconds': amount, 'at': now(),
-                   'prior_request_ids': [p.get('request_id') for p in receipts]}
-    consent['reservations'].append(reservation)
-    save(task, root)  # Reserve before submitting; an interrupted paid request is never resubmitted silently.
-    return reservation
-
-
-def _reconcile_failed_reservation(task, post, reservation, root):
-    # transcribe persists each request before submitting. Once the future has
-    # stopped, unchanged receipts prove this attempt did not submit that audio.
-    try:
-        before = reservation['prior_request_ids']
-        receipts = prior_requests(post, root)
-        if any(not p.get('request_id') or p.get('audio_duration') is None for p in receipts) or None in before:
-            return
-        submitted = sum(float(p['audio_duration']) for p in receipts if p['request_id'] not in before)
-        if submitted < 0:
-            return
-    except (OSError, ValueError, KeyError, TypeError):
-        return  # Unreadable receipts cannot establish that a request was unsubmitted.
-    released = max(0, reservation['seconds'] - submitted)
-    consent = _consent(task, post)
-    consent['reserved_audio_seconds'] = max(0, consent['reserved_audio_seconds'] - released)
-    reservation.update(released_audio_seconds=released, submitted_audio_seconds=submitted,
-                       reconciled_at=now())
-
-
-def _recognize(post, material, root, retry_evidence):
-    asset = material['asset']
-    if not asset.get('has_audio'):
-        return {'status': 'no_audio_stream'}
-    job = speech_job(post, asset)
-    job['media'] = str(inside(root, asset['file']))
-    started = time.monotonic()
-    try:
-        result = workflow.transcribe(job, speech_task(post), root, retry_failed=bool(retry_evidence))
-    except RuntimeError:
-        previous = prior_requests(post, root)
-        if previous and all(p.get('status') == 'succeeded' and not p.get('result', {}).get('text', '').strip() for p in previous):
-            result = {'status': 'no_speech_detected', 'source_media_sha256': asset['sha256'],
-                      'receipts_retained': True}
-            folder = root / '.cache' / post['id'] / workflow.version_for(speech_task(post))
-            write_json(folder / 'no-speech.json', result)
-        else:
-            raise
-    return {**result, 'elapsed_seconds': round(time.monotonic() - started, 3)}
+    return workflow.cached_result(speech_job(post), speech_task(post), root)
 
 
 def _fetch(post, task, root, timeout):
@@ -451,7 +273,7 @@ def _fetch(post, task, root, timeout):
         values = refreshed[0].get('media_variants') or [{'urls': [refreshed[0]['media']]}]
         remaining = timeout - (time.monotonic() - started)
         if remaining <= 0:
-            raise TimeoutError('单条作品获取超过时限，地址刷新结果已保留')
+            raise TimeoutError('单条作品获取超过时限，地址刷新结果已保留') from original
         return creator_files.fetch_post({**post, 'media_variants': values}, root,
                                         quality=task['quality'], timeout=remaining)
 
@@ -475,16 +297,15 @@ def _write_download(post, material, task, root):
     return relative(root, target)
 
 
-def run(task_id, *, download_workers=2, asr_workers=1, item_timeout=300, retry_evidence='', root=ROOT,
-        limit_items=None, item_ids=None,
-        fetcher=None, recognizer=None):
-    if not 1 <= download_workers <= 4 or not 1 <= asr_workers <= 2 or item_timeout <= 0:
-        raise ValueError('获取并发范围为 1–4，语音并发为 1–2，单条超时应大于 0')
+def run(task_id, *, download_workers=2, item_timeout=300, root=ROOT, limit_items=None, item_ids=None, fetcher=None):
+    if not 1 <= download_workers <= 4 or item_timeout <= 0:
+        raise ValueError('获取并发范围为 1–4，单条超时应大于 0')
     task = load(task_id, root)
     require_online_task(task)
     with artifact_lock(account_dir(task, root)):
         task = load(task_id, root)
-        workflow.pin_asr(task.get('speech_task', {}), root)
+        if task.get('speech_task', {}).pop('asr_pending', False):
+            task['speech_task'].update(asr_engine='host', asr_profile='host-v1')
         posts = records(task, root)
         if not posts:
             raise ValueError('尚无作品清单，请先 discover；空列表不能证明主页已抓全')
@@ -492,10 +313,8 @@ def run(task_id, *, download_workers=2, asr_workers=1, item_timeout=300, retry_e
         task['status'] = 'running'
         task['report'] = None
         started = time.monotonic()
-        if retry_evidence:
-            task.setdefault('retry_confirmations', []).append({'evidence': retry_evidence, 'at': now()})
         save(task, root)
-        fetcher, recognizer = fetcher or _fetch, recognizer or _recognize
+        fetcher = fetcher or _fetch
         selected = [p for p in posts if p['kind'] == 'video' or task['mode'] == 'analyze' and p['kind'] == 'images']
         if item_ids is not None:
             if not set(item_ids).issubset({p['id'] for p in selected}):
@@ -529,16 +348,9 @@ def run(task_id, *, download_workers=2, asr_workers=1, item_timeout=300, retry_e
             selected = remaining
         if limit_items is not None:
             selected = selected[:limit_items]
-        pending = iter(selected)
-        active_fetch, active_speech = {}, {}
-        task['timing']['concurrency'] = {'download': download_workers, 'asr': asr_workers,
-                                       'paid_parallelism_requires_account_capacity': True}
+        task['timing']['concurrency'] = {'download': download_workers}
 
-        def persist():
-            save_book(task, state, root)
-            save(task, root)
-
-        def complete_material(post, material, speech_pool):
+        def complete_material(post, material):
             item = task['items'].setdefault(post['id'], {})
             previous = state['items'].get(post['id'], {})
             if previous.get('media_fingerprint') != post['media_fingerprint']:
@@ -554,67 +366,32 @@ def run(task_id, *, download_workers=2, asr_workers=1, item_timeout=300, retry_e
             elif not material['asset'].get('has_audio'):
                 item['speech'] = {'status': 'no_audio_stream'}
             else:
-                cached = cached_speech(post, root)
-                if cached:
-                    item['speech'] = cached
-                    item.pop('speech_error', None)
-                elif (workflow.engine_for(speech_task(post)) != 'local' and
-                      any(p.get('status') != 'succeeded' for p in prior_requests(post, root)) and not retry_evidence):
-                    item['speech_error'] = '存在失败或结果未知的付费请求，需要核对并明确授权重试'
-                elif not task['capabilities']['images']:
-                    item['speech'] = {'status': 'awaiting_visual_capability'}
+                from .host_transcript import pending
+                asset = material['asset']
+                prior = previous.get('speech', {})
+                if (prior.get('status') == 'no_speech_detected'
+                        and prior.get('source_media_sha256') == asset['sha256']):
+                    item['speech'] = prior
                 else:
-                    try:
-                        permitted = _reserve(task, post, material['asset'], root)
-                    except RuntimeError as exc:
-                        item['speech_error'] = str(exc)
-                        permitted = False
-                    if permitted:
-                        future = speech_pool.submit(recognizer, post, material, root, retry_evidence)
-                        active_speech[future] = (post, permitted)
-                    else:
-                        item['speech'] = {'status': 'awaiting_usage_confirmation'}
-            state['items'][post['id']] = {**state['items'][post['id']], **item}
-            persist()
+                    item['speech'] = cached_speech(post, root) or pending(
+                        speech_job(post, asset), inside(root, asset['file']), root)
+                item.pop('speech_error', None)
+            state['items'][post['id']] = {**previous, **item}
 
-        with ThreadPoolExecutor(max_workers=download_workers) as downloads, ThreadPoolExecutor(max_workers=asr_workers) as speech:
-            exhausted = False
-            while not exhausted or active_fetch or active_speech:
-                # Back-pressure keeps ready media from creating an unbounded ASR queue.
-                while not exhausted and len(active_fetch) < download_workers and len(active_speech) < asr_workers + download_workers:
-                    try:
-                        post = next(pending)
-                    except StopIteration:
-                        exhausted = True
-                        break
-                    future = downloads.submit(fetcher, post, task, root, item_timeout)
-                    active_fetch[future] = post
-                if not active_fetch and not active_speech:
-                    continue
-                done, _ = wait([*active_fetch, *active_speech], return_when=FIRST_COMPLETED)
-                for future in done:
-                    if future in active_fetch:
-                        post = active_fetch.pop(future)
-                        try:
-                            complete_material(post, future.result(), speech)
-                        except Exception as exc:
-                            task['items'].setdefault(post['id'], {})['media_error'] = str(exc)
-                            persist()
-                    else:
-                        post, reservation = active_speech.pop(future)
-                        item = task['items'].setdefault(post['id'], {})
-                        try:
-                            item['speech'] = future.result()
-                            item.pop('speech_error', None)
-                        except Exception as exc:
-                            item['speech_error'] = str(exc)
-                            _reconcile_failed_reservation(task, post, reservation, root)
-                        state['items'][post['id']] = {**state['items'].get(post['id'], {}), **item}
-                        persist()
+        with ThreadPoolExecutor(max_workers=download_workers) as downloads:
+            futures = {downloads.submit(fetcher, post, task, root, item_timeout): post for post in selected}
+            for future in as_completed(futures):
+                post = futures[future]
+                try:
+                    complete_material(post, future.result())
+                except Exception as exc:
+                    task['items'].setdefault(post['id'], {})['media_error'] = str(exc)
+                save_book(task, state, root)
+                save(task, root)
         task['timing']['run_seconds'] = round(time.monotonic() - started, 3)
         if task['mode'] == 'analyze':
-            awaiting = any(i.get('speech', {}).get('status') == 'awaiting_usage_confirmation' for i in task['items'].values())
-            task['status'] = 'awaiting_usage_confirmation' if awaiting else 'awaiting_visual_analysis'
+            awaiting = any(i.get('speech', {}).get('status') == 'needs_listening' for i in task['items'].values())
+            task['status'] = 'needs_listening' if awaiting else 'awaiting_visual_analysis'
         else:
             task['status'] = 'downloaded'
         save(task, root)
@@ -639,8 +416,9 @@ def analysis_record(item, post, task, root):
 
 def review_material(post, item, root):
     material, speech = item.get('media', {}), item.get('speech', {})
-    if post['kind'] == 'video' and speech.get('result'):
-        checksum = read_json(inside(root, speech['result'])).get('source_media_sha256')
+    if post['kind'] == 'video' and (speech.get('result') or speech.get('status') == 'no_speech_detected'):
+        record = read_json(inside(root, speech['result'])) if speech.get('result') else speech
+        checksum = record.get('source_media_sha256')
         if checksum and material.get('asset', {}).get('sha256') != checksum:
             material = creator_files.source_for_transcript(post, checksum, root)
             if not material:
@@ -710,18 +488,21 @@ def summary(task, root=ROOT):
     complete = bool(posts) and bool(task['discovery'].get('complete')) and required == finished and not counts['failed_items']
     if task['mode'] == 'analyze':
         complete = complete and counts['visual_reviewed'] == required and report_record(task, root) is not None
+    listening = [row['speech'] for row in task['items'].values()
+                 if row.get('speech', {}).get('status') == 'needs_listening']
     return {'task': task['id'], 'mode': task['mode'], 'status': 'completed' if complete else task['status'],
+            'listening': listening,
             'complete': complete, 'discovery_complete': bool(task['discovery'].get('complete')),
             'counts': counts, 'delivery_gaps': delivery_gaps, 'timing': task.get('timing', {}), 'workspace': str(root),
             'task_file': relative(root, task_path(task['id'], root)),
-            'delivery_directory': relative(root, account_dir(task, root) / 'reports' / task['id']),
+            'delivery_directory': relative(root, creator_folder(root, task)),
             'capabilities': task['capabilities'], 'offline': task.get('offline', False), 'snapshot': task.get('snapshot')}
 
 
 def export(task_id, *, root=ROOT):
     task = load(task_id, root)
     posts = records(task, root)
-    destination = account_dir(task, root) / 'reports' / task_id
+    destination = creator_folder(root, task)
     destination.mkdir(parents=True, exist_ok=True)
     fields = ['id', 'source', 'published', 'kind', 'title', 'description', 'duration', 'observed_at',
               'digg_count', 'comment_count', 'collect_count', 'share_count', 'play_count',

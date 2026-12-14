@@ -10,7 +10,7 @@
     [switch]$CreateVault,
     [string]$PythonExecutable,
     [switch]$NoApiWindow,
-    [switch]$ConfigureSpeech,
+    [switch]$Interactive,
     [switch]$SkipDependencies
 )
 $ErrorActionPreference = 'Stop'
@@ -45,6 +45,9 @@ function Save-InstallResult([hashtable]$Value, [switch]$Quiet) {
     $Value.agent_target = $Agent
     $Value.updated_at = [DateTimeOffset]::Now.ToString('o')
     if ($env:CY_UPDATE_ID) { $Value.update_operation_id = $env:CY_UPDATE_ID }
+    if ($Value.status -in @('needs_workspace_drive', 'workspace_drive_unavailable', 'needs_workspace_choice')) {
+        $targetRoot = $null
+    }
     if ($targetRoot) {
         $Value.entrypoint = Join-Path $targetRoot 'scripts\invoke.ps1'
         $Value.skill_file = Join-Path $targetRoot 'SKILL.md'
@@ -52,7 +55,7 @@ function Save-InstallResult([hashtable]$Value, [switch]$Quiet) {
         $Value.discovery_path = $targetRoot
         if ($discoveryLink) { $Value.claude_link = $discoveryLink }
     }
-    if ($Workspace) { $Value.workspace_entry = Join-Path $Workspace 'AGENTS.md' }
+    if ($Workspace) { $Value.workspace_entry = [IO.Path]::Combine($Workspace, 'AGENTS.md') }
     $Value.local_entry_verified = $localEntryVerified
     if ($suiteTransaction) {
         $Value.suite_transaction = $suiteTransaction.journal
@@ -68,8 +71,11 @@ function Save-InstallResult([hashtable]$Value, [switch]$Quiet) {
     }
     if ($targetRoot) { $Value.onboarding_reference = Join-Path $targetRoot 'references\onboarding.md' }
     if ($doctor) { $Value.onboarding = $doctor.onboarding }
-    $Value.welcome_command = 'welcome'
-    $Value.next_action_for_agent = '读取 skill_file 和 onboarding_reference；用 entrypoint welcome 获取功能与可用状态，首次使用先在聊天展示再 welcome --acknowledge。按用户需求补配置和执行，不要求用户学命令；正文或分析先在聊天交付，文件作补充。'
+    if ($Workspace -and $Value.status -in @('installed','dependencies_pending')) {
+        $Value.start_file = [IO.Path]::Combine($Workspace, '开始使用.md')
+    }
+    if ($targetRoot) { $Value.welcome_command = 'welcome' }
+    if (-not $Value.next_action_for_agent) { $Value.next_action_for_agent = '读取 skill_file 和 onboarding_reference，用 entrypoint welcome 检查状态。首次使用在聊天中简述三个方向，实际展示后才 welcome --acknowledge。告知工作区和开始使用.md 的位置，按需继续任务。' }
     if ($Value.status -eq 'needs_workspace_choice') {
         $Value.next_action_for_agent = 'Ask the user once which candidate workspace to keep, then rerun with -Workspace. Do not merge workspaces.'
     }
@@ -112,6 +118,23 @@ try {
         exit 2
     }
     if ($migration.workspace) { $Workspace = $migration.workspace }
+    if (-not $Workspace -and $DataDirectory) {
+        $Workspace = [IO.Path]::Combine([IO.Path]::GetFullPath($DataDirectory), 'cy-charmyee')
+    }
+    if (-not $Workspace) {
+        $prompt = Get-CyWorkspacePrompt
+        if ($Interactive -and $prompt.choices.Count) {
+            $Workspace = Read-CyWorkspaceChoice $prompt
+        } else {
+            $prompt.stage = $stage
+            $prompt.live_asr_requests = 0
+            Save-InstallResult $prompt
+            exit 2
+        }
+    }
+    if (-not $migration.selected) { Assert-CyNewWorkspace $Workspace }
+    $Workspace = [IO.Path]::GetFullPath($Workspace)
+    $DataDirectory = Split-Path -Parent $Workspace
     $welcomeCatalog = Get-Content -LiteralPath (Join-Path $sourceRoot 'assets\capabilities.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     $priorIntroduction = $null
     if ($Workspace -and (Test-Path -LiteralPath (Join-Path $Workspace '.local\onboarding.json'))) {
@@ -119,11 +142,7 @@ try {
     }
     if (-not $priorIntroduction -or $priorIntroduction.presented_revision -ne $welcomeCatalog.revision) {
         Write-Output $welcomeCatalog.intro.zh
-        foreach ($feature in $welcomeCatalog.capabilities) {
-            Write-Output ($feature.zh.title + '：' + $feature.zh.example)
-            Write-Output ('  ' + $feature.zh.outcome)
-        }
-        foreach ($note in $welcomeCatalog.notes.zh) { Write-Output $note }
+        foreach ($line in $welcomeCatalog.start.zh) { Write-Output $line }
     }
     Backup-CyMigration $migration $stateRoot
     if ((Split-Path -Parent $targetRoot) -ne $skillsPath.TrimEnd('\')) { throw '安装目标不在指定 skills 目录内。' }
@@ -148,18 +167,6 @@ try {
     $null = Assert-CySuiteAvailable $targetRoot
     $suiteVerified = $true
     $stage = 'configure_workspace'
-    if (-not $DataDirectory) {
-        $DataDirectory = [Environment]::GetFolderPath('MyDocuments')
-        if (-not $DataDirectory) { $DataDirectory = Join-Path $env:USERPROFILE 'Documents' }
-    }
-    $DataDirectory = [IO.Path]::GetFullPath($DataDirectory)
-    if (-not $Workspace) {
-        $settings = Join-Path $stateRoot 'settings.json'
-        if (Test-Path -LiteralPath $settings) {
-            $Workspace = (Get-Content -LiteralPath $settings -Raw -Encoding UTF8 | ConvertFrom-Json).workspace
-        } else { $Workspace = Join-Path $DataDirectory 'cy-charmyee' }
-    }
-    $Workspace = [IO.Path]::GetFullPath($Workspace)
     $cfg = $null
     if (Test-Path -LiteralPath (Join-Path $Workspace 'config.json')) {
         $cfg = Get-Content -LiteralPath (Join-Path $Workspace 'config.json') -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -182,6 +189,7 @@ try {
     }
     $stage = 'install_dependencies'
     $setupParams = @{Workspace=$Workspace;NonInteractive=$true}
+    if ($LegacyStateDirectory) { $setupParams.LegacyStateDirectory = $LegacyStateDirectory }
     if ($Vault) { $setupParams.Vault = $Vault }
     if ($CreateVault) { $setupParams.CreateVault = $true }
     if ($PythonExecutable) { $setupParams.PythonExecutable = $PythonExecutable }
@@ -200,7 +208,7 @@ try {
             $link = Register-CyClaudeLink $entry.target $Agent $explicitSkillsRoot
             if ($entry.name -eq 'cy-charmyee') { $discoveryLink = $link }
         }
-        Save-InstallResult @{status='dependencies_pending';stage=$stage;skill=$targetRoot;version=$manifest.version;workspace=$Workspace;vault_root=$doctor.vault_root;checks=$doctor.checks;test_mode=$true;backup=$backupPath;doubao_api_status='not_checked'}
+        Save-InstallResult @{status='dependencies_pending';stage=$stage;skill=$targetRoot;version=$manifest.version;workspace=$Workspace;vault_root=$doctor.vault_root;checks=$doctor.checks;test_mode=$true;backup=$backupPath}
         exit 0
     }
     if ($doctor.status -ne 'environment_ready') { throw '依赖检查未通过，Agent 应按缺失项继续修复，不能让用户手动补命令。' }
@@ -212,18 +220,10 @@ try {
     $localEntryVerified = ($entryDoctor.status -eq 'environment_ready') -and
         ([IO.Path]::GetFullPath($entryDoctor.resource_root) -eq $expectedResource) -and
         ([IO.Path]::GetFullPath($entryDoctor.workspace) -eq $Workspace) -and
-        ($entryDoctor.execution_route.asr_provider -eq 'doubao_voice_api') -and
+        ($entryDoctor.execution_route.asr_provider -eq 'current_host') -and
         ($entryDoctor.execution_route.web_transcription_fallback -eq $false)
-    if (-not $localEntryVerified) { throw '本地入口、工作目录或豆包执行路线不一致，未完成安装。' }
-    if (-not $doctor.doubao_credentials_present -and $ConfigureSpeech -and -not $NoApiWindow) {
-        $stage = 'awaiting_api'
-        Save-InstallResult @{status='awaiting_api';stage=$stage;skill=$targetRoot;version=$manifest.version;workspace=$Workspace;vault_root=$doctor.vault_root;backup=$backupPath}
-        Write-Output '请在本机窗口填写豆包语音 API Key 并保存，安装器会自动检查，不需要回复已保存。'
-        & $pythonPath -X utf8 $brainPath --workspace $Workspace configure
-        if ($LASTEXITCODE -ne 0) { throw '本机凭据配置未成功。' }
-        $doctor = Invoke-Brain $pythonPath $brainPath @('doctor') -AllowIncomplete
-    }
-    $status = if ($doctor.doubao_credentials_present) { 'installed' } else { 'awaiting_api' }
+    if (-not $localEntryVerified) { throw '本地入口、工作目录或宿主听音路线不一致，未完成安装。' }
+    $status = 'installed'
     $stage = 'legacy_aliases'
     Register-CyLegacyAliases $migration $targetRoot $stateRoot
     Complete-CySuiteInstall $suiteTransaction
@@ -231,7 +231,7 @@ try {
         $link = Register-CyClaudeLink $entry.target $Agent $explicitSkillsRoot
         if ($entry.name -eq 'cy-charmyee') { $discoveryLink = $link }
     }
-    Save-InstallResult @{status=$status;stage='complete';skill=$targetRoot;version=$manifest.version;workspace=$Workspace;vault_root=$doctor.vault_root;checks=$doctor.checks;credentials_present=$doctor.doubao_credentials_present;doubao_api_status=$doctor.doubao_api_status;backup=$backupPath;live_asr_requests=0}
+    Save-InstallResult @{status=$status;stage='complete';skill=$targetRoot;version=$manifest.version;workspace=$Workspace;vault_root=$doctor.vault_root;checks=$doctor.checks;backup=$backupPath;live_asr_requests=0}
 } catch {
     $failureMessage = $_.Exception.Message
     if ($suiteTransaction -and $suiteTransaction.status -ne 'committed') {

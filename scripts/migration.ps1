@@ -32,7 +32,7 @@ function Get-CyMigrationPlan([string]$StateRoot, [string]$SkillsPath, [string]$R
         if (-not $candidates.ContainsKey($path)) {
             $runs = Join-Path $path 'runs'
             $count = if (Test-Path -LiteralPath $runs) { @(Get-ChildItem -LiteralPath $runs -Directory).Count } else { 0 }
-            $candidates[$path] = @{workspace=$path;task_count=$count;credentials_present=(Test-Path -LiteralPath (Join-Path $path '.local\doubao.dpapi'));settings_files=@();legacy_skills=@()}
+            $candidates[$path] = @{workspace=$path;task_count=$count;settings_files=@();legacy_skills=@()}
         }
         $candidates[$path].settings_files += $file
         if ($settings.skill_root -and (Split-Path -Leaf $settings.skill_root) -in @('douyin-brain','dyb-douyinbrain')) {

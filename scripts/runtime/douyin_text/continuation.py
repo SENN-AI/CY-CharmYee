@@ -92,16 +92,11 @@ def document_summary(task, root):
                                    note='读取当前归档和发布回执，按目标库入口续办，不重复发布'))
     jobs_file = workflow.task_path(task['id'], root).parent / 'jobs.json'
     jobs = read_json(jobs_file) if jobs_file.is_file() else []
-    uncertain = []
-    for job in jobs:
-        for file in (root / '.cache' / job['id'] / workflow.version_for(task)).glob('chunk-*.json'):
-            receipt = read_json(file)
-            if receipt.get('status') != 'succeeded':
-                uncertain.append({'id': job['id'], 'status': receipt.get('status'), 'file': relative(root, file)})
-    if uncertain and workflow.engine_for(task) != 'local':
-        actions.append(_action('resolve_paid_requests', requests=uncertain, needs_user_decision=True,
-                               note='核对失败或未知请求；此前授权不自动成为重试授权'))
-    if jobs and not task.get('offline'):
+    awaiting = [item['id'] for item in task.get('listening', [])]
+    if awaiting and task.get('status') == 'needs_listening' and not task.get('offline'):
+        actions = [a for a in actions if a['action'] != 'run_native']
+        actions.append(_action('listen', item_ids=awaiting, note='按 listening 清单听取原片，逐条用 attach 登记'))
+    elif jobs and not task.get('offline'):
         actions = [a for a in actions if a['action'] != 'run_native']
         if gaps or not task.get('results'):
             actions.append(_action('resume_saved_items', command=['run', task['id'], '--saved-scope'],
@@ -137,7 +132,7 @@ def creator_summary(task, root):
                                    and state['discovery_complete'] else 'partial'))
         missing = [p['id'] for p in posts if not task['items'].get(p['id'], {}).get('media')]
         awaiting = [ident for ident, item in task['items'].items()
-                    if item.get('speech', {}).get('status') == 'awaiting_usage_confirmation']
+                    if item.get('speech', {}).get('status') in {'needs_listening', 'awaiting_usage_confirmation'}]
         unknown = [ident for ident, item in task['items'].items() if item.get('speech_error')]
         if task.get('offline'):
             if missing or awaiting or unknown:
@@ -145,12 +140,10 @@ def creator_summary(task, root):
                                        note='离线任务只处理现有材料；新增获取或识别另行说明'))
         else:
             if awaiting:
-                actions.append(_action('preview_usage', item_ids=awaiting, needs_user_decision=True))
-            if unknown and workflow.engine_for(task.get('speech_task', {})) != 'local':
-                actions.append(_action('resolve_paid_requests', item_ids=unknown, needs_user_decision=True))
-            if missing or task['mode'] == 'download' or state['counts']['speech_ready'] < len(posts):
+                actions.append(_action('listen', item_ids=awaiting, note='读取已获取原片，听完后用 attach 登记'))
+            if missing or unknown or task['mode'] == 'download':
                 actions.append(_action('run_native', command=['creator', 'run', task['id']],
-                    note='仅原清单和有效授权；不 discover、不自动重试付费请求'))
+                    note='只获取原清单内材料，不重新发现作品'))
         if not state['discovery_complete']:
             actions.append(_action('scope_gap', note='原主页发现不完整；保留缺口，用户要求更新才刷新'))
     return {**state, 'kind': 'creator', 'goal': task['instruction'], 'inputs': [task['source']],

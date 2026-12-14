@@ -4,7 +4,7 @@ from pathlib import Path
 
 from .common import ROOT, SKILL_ROOT, config, now, write_json
 from .content import immutable
-from . import onboarding
+from . import onboarding, workspace
 from .identity import state_root
 
 
@@ -23,10 +23,10 @@ def workspace_entry(root: Path) -> Path:
         start, "## cy-charmyee 执行入口", "",
         f"抖音链接、分享文案、本地音视频和文稿任务先读 [cy-charmyee](<{(SKILL_ROOT / 'SKILL.md').as_posix()}>)，具体命令见同 Skill 的 references/runtime.md。",
         f"命令入口：`{(SKILL_ROOT / 'scripts/invoke.ps1').as_posix()}`；工作目录：`{root.as_posix()}`。",
-        "普通校对按 references/suite.md 执行 `prepare --astra`、`crosscheck` 和 `finish`。已有稿用 --text，续办用 --task。",
-        "媒体转写优先免登录获取公开素材，FFmpeg 提取音轨，默认用豆包语音 API。不使用网页转写、网页字幕或其他识别服务替代豆包。",
+        "视频和录音交给当前宿主直接听看。按 references/runtime.md 用 listen --emit 分窗转交原声，确认真实听到每段再转写。附件复用原引用。只问内容先答问题，不抄画面字幕当口述。",
+        "不运行独立语音模型。批量或需要保存进度时听完用 attach 登记。已有稿用 --text，续办用 --task。没有真实时码不承诺精确字幕。",
         "常规获取与抽帧在后台执行，不调用 Computer Use，不自行打开可见浏览器；失败仅报告实际原因。只有用户明确要求登录、验证或界面排障时才打开对应窗口。",
-        "只有页面明确要求时提示登录或验证，不把缺少数据一律归为登录。Key 在本机窗口保存，禁止在聊天索要；已有文字稿直接处理，不调用识别。",
+        "只有页面明确要求时提示登录或验证，不把缺少数据一律归为登录。已有文字稿直接处理。",
         "只有素材或目标不清楚时问用途，明确任务直接执行；入库遵循明确指令或已通过 cy-vault 开启的自动积累范围；任务开始与交付时按 references/personal-vault.md 核对状态。", end,
     ]).replace("\n", newline)
     legacy_start, legacy_end = "<!-- dyb-douyinbrain:execution:start -->", "<!-- dyb-douyinbrain:execution:end -->"
@@ -82,6 +82,7 @@ def initialize(root: Path = ROOT, *, vault: Path | None = None, create_vault: bo
     if prior != cfg or not (root / "config.json").is_file():
         write_json(root / "config.json", cfg)
     entry = workspace_entry(root)
+    layout = workspace.initialize(root)
     if register:
         write_json(settings_path(), {"workspace": str(root), "skill_root": str(SKILL_ROOT),
                                     "entrypoint": str(SKILL_ROOT / "scripts/invoke.ps1"),
@@ -92,6 +93,6 @@ def initialize(root: Path = ROOT, *, vault: Path | None = None, create_vault: bo
         if hook and Path(hook).is_file():
             # Refresh an already opted-in hook without enabling any new scope.
             personal_vault.install_hook(root, previous, Path(hook))
-    return {"status": "configured", "workspace": str(root), "vault_root": cfg.get("vault_root"),
+    return {"status": "configured", "layout": layout, "workspace": str(root), "vault_root": cfg.get("vault_root"),
             "vault_created": created, "registered": register, "workspace_entry": str(entry),
             "credentials": "not_read_or_changed", "onboarding": onboarding.status(root)}

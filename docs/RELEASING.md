@@ -33,7 +33,7 @@
 - `CHANGELOG.md` 和 `docs/releases/vX.Y.Z.md`：说明改动、已有用户需要注意的内容、实际验证及未验证场景；以后的发布说明只写中文，历史发布说明不动。
 - `bundle.json`：所有打包文件定稿后运行 `python -B -X utf8 scripts/package.py --manifest-only` 同步清单。
 
-按改动运行适当测试，并确认发布说明中的验证结果有证据；未测试的真实语音请求、主页完整分页或 Agent 会话不要写成已通过。检查和清单更新完成后再走 PR，避免合并后才补发布必需文件。
+按改动运行适当测试，并确认发布说明中的验证结果有证据；未测试的宿主实际听音、主页完整分页或 Agent 会话不要写成已通过。检查和清单更新完成后再走 PR，避免合并后才补发布必需文件。
 
 校对相关改动执行 `python -X utf8 tests/proof_benchmark.py` 和 `python -X utf8 tests/proof_benchmark.py tests/data/forward.json`。两组均为合成回归集。用原文区间一一匹配，分别报告定位召回、提示准确率和首选词命中。记录词库是否可用。对未参与调试的新样本先固定代码和计分方法，再单列成绩。另用 `prepare` → 独立阅读全文 → `finish` 检查最终交付，未听音的文字校对不能当成实录识别基准。
 
@@ -72,7 +72,7 @@ python -B -X utf8 scripts/verify_release.py --download
 python -B -X utf8 scripts/verify_release.py --archive '<本地 ZIP 路径>'
 ```
 
-只有公开下载校验成功，才报告该版本的发布与包验证完成；分别说明自动化检查无法证明的真实语音服务、主页完整分页和各 Agent 会话。
+只有公开下载校验成功，才报告该版本的发布与包验证完成；分别说明自动化检查无法证明的实际听音、主页完整分页和各 Agent 会话。
 
 发布后的证据应把标签、源码提交、CI 和安装包 SHA 记录到正式文档，不能只留在 `.scratch`；参见 [1.1.1 验收快照](verification/v1.1.1.md)。
 
@@ -86,12 +86,14 @@ python -B -X utf8 scripts/verify_release.py --archive '<本地 ZIP 路径>'
 
 1. 从[官方 Release](https://github.com/SENN-AI/CY-CharmYee/releases/latest)下载承意安装 ZIP 和 `.zip.sha256`，核验后解压。1.6.0 的文件名为 `cy-charmyee-windows-v1.6.0.zip`，`bundle.json` 的产品 ID 为 `cy-charmyee`。
 2. 用同一 Windows 用户运行新包中的安装器。默认安装可双击 `install.cmd`；此前指定过 Agent、SkillsRoot 或自定义 StateDirectory 的，沿用原参数，或让 Agent 按原参数运行。单套登记会自动沿用已有工作目录，多个工作目录由用户选择一次。不要先删除旧程序、配置或任务。
-3. 根据安装结果中的 `entrypoint` 运行 `doctor`，再用自己选择的一小段已有文稿等低影响任务检查实际功能。需要验证语音服务时，另用用户授权的素材执行真实任务；服务可能计费。
+3. 根据安装结果中的 `entrypoint` 运行 `doctor`，再用自己选择的一小段已有文稿等低影响任务检查实际功能。需要验证听音时，用已授权的材料检查实际听到的内容和缺段处理。
 4. 让 Agent 重新读取安装后的 `SKILL.md`，或开启新会话。已有对话不会因为文件更新就自动替换上下文中已加载的旧 Skill。
 
 旧入口会转为兼容入口，任务、凭据和知识库选择继续沿用。详见[品牌迁移](../references/brand-migration.md)；历史 Release 资产及标签保持原样。
 
 ### 已安装承意 1.6.0 及以后
+
+官方 1.x 更新器按旧仓库地址核验资产，迁移到更名后的仓库时请用[新包升级](../INSTALL.md#从承意-1x-升级)，不要跳过校验。下面的自更新说明适用于已支持当前仓库地址的安装。
 
 完成上述跨品牌迁移后，后续更新使用承意的正常更新入口。包含逐会话提醒支持的版本开始生效后，套件在每个实际参与的聊天首次检查 GitHub 最新正式版；同一聊天对同一新版只提醒一次，新聊天独立提醒。`plan`、`plan-text` 和 `kb context` 可能触发检查。24 小时缓存共享 Release 元数据，但不跨聊天抑制通知。真实会话 ID 可通过全局 `--session-id` 参数或 `CY_SESSION_ID`、`CODEX_THREAD_ID`、`CODEX_SESSION_ID` 环境值传入；没有 ID 时由 Agent 在当前对话内去重，不虚构全局 ID。断网或检查失败不阻断原任务；此前确认的新版可标注为陈旧缓存后提醒。程序只提示，不自行安装；仅在用户明确要求后更新。
 
@@ -109,7 +111,7 @@ $cyRun = '<已安装 cy-charmyee>\scripts\invoke.ps1'
 
 在当前 PowerShell 进程及其子进程中设置 `$env:CY_UPDATE_CHECK = '0'` 可以关闭日常检查；显式 `update --apply` 仍可使用。
 
-安装结果和 `doctor` 只反映本机状态；`awaiting_api` 说明尚无语音凭据，不妨碍处理已有文字。具体配置和参数见[安装指南](../INSTALL.md)。
+安装结果和 `doctor` 只反映本机状态；实际听音能力取决于宿主。具体配置和参数见[安装指南](../INSTALL.md)。
 
 ## 失败、修复与回退
 

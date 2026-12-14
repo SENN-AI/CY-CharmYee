@@ -12,7 +12,7 @@ from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError, URLError
 
 from support import read_json, write_json
-from douyin_text import acquisition, asr, cli, douyin_browser as browser, media, messages, selftest
+from douyin_text import acquisition, cli, douyin_browser as browser, media, messages, selftest
 
 URL = 'https://www.douyin.com/video/123'
 OTHER = 'https://www.douyin.com/video/456'
@@ -51,7 +51,6 @@ class SelftestTests(unittest.TestCase):
             patch.dict(os.environ, {'CY_STATE_DIR': str(self.root / 'state'),
                        'CY_MODEL_DIR': str(self.root / 'models'), 'CY_SESSION_ID': 'selftest-chat'}),
             patch.object(cli, 'ROOT', self.root),
-            patch.object(messages, 'download_notice', return_value=('', '')),
             patch.object(browser, 'resolve_url', side_effect=AssertionError('不能访问网络')),
             patch.object(acquisition, 'public_metadata', side_effect=AssertionError('不能访问网络')),
             patch.object(browser, 'browser_videos', side_effect=AssertionError('不能启动真实浏览器')),
@@ -60,7 +59,6 @@ class SelftestTests(unittest.TestCase):
             patch.object(browser, 'login', side_effect=AssertionError('不能自动登录')),
             patch.object(media, 'materialize', side_effect=AssertionError('不能下载整个文件')),
             patch.object(media, 'extract', side_effect=AssertionError('不能提取音轨')),
-            patch.object(asr, 'recognize', side_effect=AssertionError('不能调用识别')),
         ):
             replacement.start()
             self.addCleanup(replacement.stop)

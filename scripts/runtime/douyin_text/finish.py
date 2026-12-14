@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import math
 import re
+from pathlib import Path
 
 from . import background, content, personal_vault, processes, proof, workflow
 from .alignment import opcodes
@@ -42,7 +43,13 @@ def _checked_files(row, media, root):
     def verify(item):
         key = item['file'], item['sha256']
         if key not in verified:
-            _require_hash(root, *key)
+            if item.get('original') and Path(item['file']).is_absolute():
+                source = Path(item['file'])
+                if (media['id'] != 'local-' + item['sha256'] or not source.is_file()
+                        or digest(source) != item['sha256']):
+                    raise ValueError('本地原片已变化或缺失，请重新核对。')
+            else:
+                _require_hash(root, *key)
             verified.add(key)
 
     for span in listened:

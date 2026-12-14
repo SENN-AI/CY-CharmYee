@@ -12,9 +12,9 @@
 <path d="M358.0 262h13m-5-5 5 5-5 5" fill="none" stroke="#6ee7ef" stroke-width="2"/>
 <rect x="377.0" y="160" width="311.0" height="210" rx="18" fill="#112a34" stroke="#31525e"/>
 <text x="401.0" y="205" fill="#6ee7ef" font-size="22" font-weight="700">02</text>
-<text x="401.0" y="250" fill="#f4f8fb" font-size="24" font-weight="700">识别与留底</text>
-<text x="401.0" y="285" fill="#9db7c2" font-size="17">Transcribe &amp; preserve</text>
-<text x="401.0" y="336" fill="#ffa18e" font-size="16">媒体：豆包 API + 原文快照</text>
+<text x="401.0" y="250" fill="#f4f8fb" font-size="24" font-weight="700">听取原声</text>
+<text x="401.0" y="285" fill="#9db7c2" font-size="17">Listen to the source</text>
+<text x="401.0" y="336" fill="#ffa18e" font-size="16">按需听看 / 直接处理已有稿</text>
 <path d="M693.0 262h13m-5-5 5 5-5 5" fill="none" stroke="#6ee7ef" stroke-width="2"/>
 <rect x="712.0" y="160" width="311.0" height="210" rx="18" fill="#112a34" stroke="#31525e"/>
 <text x="736.0" y="205" fill="#6ee7ef" font-size="22" font-weight="700">03</text>

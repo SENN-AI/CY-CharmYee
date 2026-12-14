@@ -37,10 +37,10 @@ def summary(task: dict) -> dict:
                            'missing': hints.get('missing', 0)},
               'reused': bool(items) and all(item['status'] == 'reused' or item.get('reused') for item in items)}
     notice = task.get('tell_user', '')
-    if task['status'] == 'transcribing_in_background':
-        notice += f"可用 status {task['id']} 查看进度，cancel {task['id']} 取消。"
-    elif task['status'] == 'waiting_model':
-        notice += f"下载完成后运行 run {task['id']} 继续；可用 models cancel 取消下载。"
+    if task['status'] == 'needs_listening':
+        result['listening'] = task['listening']
+        notice = '原片已准备好，等待宿主听写。'
+        result['next_action_for_agent'] = '按当前宿主的听音能力处理 listening，各条听完后用 attach 登记。'
     elif task.get('failures'):
         notice = '这次未能完成出稿，任务记录已保留。' + notice
         notice += f"可用 show {task['id']} 查看失败原因，处理后用 run {task['id']} 续做。"
@@ -50,7 +50,7 @@ def summary(task: dict) -> dict:
         elif task.get('input_kind') == 'text':
             notice = '已原样导入文稿，没有调用语音识别。' + notice
         else:
-            notice = '机器稿已生成，尚未校对。' + notice
+            notice = '已登记初稿，尚未校对。' + notice
         notice += f"可用 show {task['id']} 查看任务，接着校对或导出。"
     for key in ('failures', 'acquisition_gaps', 'model_status', 'progress'):
         if task.get(key):

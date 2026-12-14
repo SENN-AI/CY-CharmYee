@@ -4,8 +4,8 @@ import subprocess
 import sys
 from unittest.mock import patch
 
-from support import WorkspaceCase, SKILL_ROOT, read_json
-from douyin_text import onboarding, setup, credentials, asr
+from support import WorkspaceCase, SKILL_ROOT
+from douyin_text import onboarding, setup
 
 
 class OnboardingTests(WorkspaceCase):
@@ -15,13 +15,12 @@ class OnboardingTests(WorkspaceCase):
 
     def test_welcome_is_read_only_and_no_key_does_not_block_unpaid_features(self):
         before = sorted(str(p.relative_to(self.root)) for p in self.root.rglob('*'))
-        with patch.object(credentials, 'load', side_effect=AssertionError('do not decrypt keys')), \
-             patch.object(asr, 'recognize', side_effect=AssertionError('do not call speech')):
-            shown = onboarding.welcome(self.diagnostics(), self.root)
+        shown = onboarding.welcome(self.diagnostics(), self.root)
+        self.assertNotIn('credentials', json.dumps(shown['readiness']))
         self.assertTrue(shown['onboarding']['due'])
         self.assertEqual('available_to_agent', shown['readiness']['existing_text'])
         self.assertEqual('ready', shown['readiness']['download_environment'])
-        self.assertEqual('needs_speech_credentials', shown['readiness']['new_speech'])
+        self.assertEqual('host_listening', shown['readiness']['new_speech'])
         self.assertEqual('choose_when_requested', shown['readiness']['knowledge_destination'])
         self.assertEqual(before, sorted(str(p.relative_to(self.root)) for p in self.root.rglob('*')))
 
@@ -43,7 +42,7 @@ class OnboardingTests(WorkspaceCase):
 
     def test_local_speech_readiness_does_not_require_browser_or_claim_cloud_verified(self):
         shown = onboarding.welcome(self.diagnostics(key=True, browser=False), self.root, language='en')
-        self.assertEqual('ready_for_authorized_trial', shown['readiness']['new_speech'])
+        self.assertEqual('host_listening', shown['readiness']['new_speech'])
         self.assertEqual('needs_dependencies', shown['readiness']['download_environment'])
         self.assertEqual('not_tested', shown['readiness']['cloud_access'])
         self.assertEqual('en', shown['language'])
@@ -57,6 +56,12 @@ class OnboardingTests(WorkspaceCase):
         shown = json.loads(result.stdout.decode('utf-8'))
         self.assertTrue(shown['onboarding']['due'])
         self.assertFalse(shown['cloud_asr_called'])
+        self.assertTrue(shown['message'].startswith('你好，我是承意。承你所想，会你所意。'))
+        for topic in ('处理内容', '建立知识库', '个人助手'):
+            self.assertIn(topic, shown['message'])
+        self.assertEqual([], shown['capabilities'])
+        self.assertEqual('welcome --full', shown['full_command'])
+        self.assertLess(len(shown['message']), 160)
         self.assertFalse(isolated.exists())
 
     def test_bilingual_catalog_and_welcome_include_search_and_decisions(self):
@@ -84,7 +89,7 @@ class OnboardingTests(WorkspaceCase):
             with self.subTest(language=language):
                 result = subprocess.run([
                     sys.executable, '-B', '-X', 'utf8', str(SKILL_ROOT / 'scripts/brain.py'),
-                    '--workspace', str(isolated), 'welcome', '--lang', language,
+                    '--workspace', str(isolated), 'welcome', '--full', '--lang', language,
                 ], capture_output=True, env=dict(os.environ, CY_UPDATE_CHECK='0'), timeout=20)
                 self.assertEqual(0, result.returncode, result.stderr.decode('utf-8', 'replace'))
                 shown = json.loads(result.stdout.decode('utf-8'))

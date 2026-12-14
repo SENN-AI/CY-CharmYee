@@ -36,6 +36,7 @@ def inputs(values: list[str], *, allow_list: bool = True) -> list[str]:
             else:
                 raise ValueError("不支持的本地媒体格式：" + path.suffix)
             continue
+        value = value.replace(r'\://', '://')
         urls = re.findall(r'https?://[^\s<>\]）)"\'，。；！]+', value)
         if not urls:
             raise ValueError("未找到本地音视频或抖音链接")
@@ -171,11 +172,13 @@ def discover_one(value: str, scope: dict, run_dir: Path, root: Path, *, index=0,
 
 
 def acquire_batch(values: list[str], scope: dict, run_dir: Path, root: Path, *,
-                  version: str, audio=True, anonymous_only=False, timeout=90, on_ready=None) -> Discovery:
-    """At most two acquisition workers; the deadline never encloses paid ASR."""
+                  version: str, audio=True, anonymous_only=False, timeout=90, on_ready=None, source_only=False) -> Discovery:
+    """Use at most two acquisition workers and keep results in input order."""
     from concurrent.futures import ThreadPoolExecutor, as_completed
     from queue import Queue
     from .processes import Worker
+    if source_only and audio:
+        raise ValueError('获取原片时不能同时要求提取音频。')
     batch = run_dir / ('acquisition-' + uuid.uuid4().hex[:10])
     workers = [Worker(batch / f'worker-{n}.log') for n in range(min(2, len(values)))]
     available = Queue()
@@ -189,7 +192,8 @@ def acquire_batch(values: list[str], scope: dict, run_dir: Path, root: Path, *,
         started = time.monotonic()
         try:
             result = worker.run({'value': value, 'scope': scope, 'root': str(root), 'folder': str(folder),
-                                 'audio': audio, 'version': version, 'anonymous_only': anonymous_only}, folder, timeout)
+                                 'audio': audio, 'version': version, 'anonymous_only': anonymous_only,
+                                 'source_only': source_only}, folder, timeout)
             result['input_number'] = index + 1
             return result
         except Exception as exc:
@@ -216,9 +220,9 @@ def acquire_batch(values: list[str], scope: dict, run_dir: Path, root: Path, *,
         write_json(batch / 'process-receipts.json', [r for worker in workers for r in worker.receipts])
     outcomes.sort(key=lambda item: item['input_number'])
     # Distinct URLs may resolve to the same locked artifact. Only reconcile a
-    # contention when this batch actually produced verified audio for that ID.
+    # contention when this batch actually verified the requested artifact.
     ready_by_id = {job['id']: job for outcome in outcomes for job in outcome['jobs']
-                   if job.get('audio_verified')}
+                   if source_only or job.get('audio_verified')}
     for outcome in outcomes:
         failures = []
         for failure in outcome['failures']:
@@ -253,7 +257,11 @@ def local_source(job: dict, root: Path) -> Path | None:
     return path
 
 
-def materialize(job: dict, root: Path) -> Path:
+def has_video(streams: list[dict]) -> bool:
+    return any(s.get('codec_type') == 'video' and not s.get('disposition', {}).get('attached_pic') for s in streams)
+
+
+def materialize(job: dict, root: Path, *, require_audio: bool = True) -> Path:
     if job['id'].startswith('local-'):
         path = Path(job['media'])
         if not path.is_file() or digest(path) != job['id'][6:]:
@@ -279,7 +287,9 @@ def materialize(job: dict, root: Path) -> Path:
     probe = subprocess.run([executable, '-v', 'error', '-show_streams', '-show_format', '-of', 'json', str(target)],
                            capture_output=True, check=True, timeout=20, creationflags=_hidden())
     info = json.loads(probe.stdout)
-    if not any(stream.get('codec_type') == 'audio' for stream in info.get('streams', [])):
+    if not require_audio and not has_video(info.get('streams', [])):
+        raise RuntimeError('下载素材没有可供直读的视频画面')
+    if require_audio and not any(stream.get('codec_type') == 'audio' for stream in info.get('streams', [])):
         raise RuntimeError('下载素材没有音轨，未提交语音识别')
     write_json(folder / 'source.json', {'file': relative(root, target), 'sha256': digest(target),
         'source': job['source'], 'media_id': job['id'], 'job': {k: v for k, v in job.items() if k != 'media'}})
@@ -327,7 +337,7 @@ def extract(job: dict, folder: Path, chunk_seconds: int = 300) -> list[dict]:
         process = subprocess.run(command, capture_output=True, timeout=max(600, int(job.get("duration") or 600) * 3),
                                  creationflags=_hidden())
     except subprocess.TimeoutExpired:
-        raise RuntimeError("音频提取超时，未提交豆包") from None
+        raise RuntimeError("音频提取超时") from None
     if process.returncode:
         (attempt / "ffmpeg-error.txt").write_bytes(process.stderr)
         raise RuntimeError("FFmpeg 未能提取音轨，错误已保留在本地缓存")

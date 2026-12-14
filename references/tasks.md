@@ -1,10 +1,10 @@
-# 完整任务流程、接力与重试
+# 完整任务流程与续办
 
-多个输入、主页范围、纯文稿、分析改写、字幕导出或付费重试时读本页。单条默认校对只需[核心流程](runtime.md)和[文稿交付](content.md)。命令中的 `$dyRun` 取当前 Skill 的 `scripts/invoke.ps1`。
+批量、正式留档和已有稿校对读本页。普通视频按[直听](runtime.md)处理。
 
 ## 建立与执行任务
 
-单条默认用[核心流程](runtime.md)的 `prepare --astra`、`crosscheck` 与 `finish`。只要机器原稿或沿用旧流程时，`quick` 串起 `plan`、`confirm`（只转写）、`run`。文件里全是链接时会按输入列表判断，明确为文稿则用 `prepare --astra --text` 或 `plan-text` 原样导入。
+`quick` 或 `prepare --astra` 复用可验证旧稿。新素材返回 `needs_listening` 时按下文登记。已有正文用 `--text`。
 
 ```powershell
 & $dyRun quick '<作品链接、分享文案或本地文件>'
@@ -13,13 +13,24 @@
 
 省略 `--evidence` 时记录默认用途说明。多个输入、主页、合集或需要选范围的链接返回 `needs_scope`、`next_command` 和中文说明，改用下方完整流程。成功时返回任务编号、状态、正文路径、疑点数量和清单路径；缓存沿原流程核对并复用，`reused=true` 时明确告知是旧结果。疑点未生成时 `missing` 标明缺口，数量为 0 不代表没有疑点。任务仍可用原命令续做、校对、导出。
 
-长音频返回后台状态，并给出带任务编号的 `status`／`cancel`；等待模型时给出 `models status`、`models cancel` 和原任务的 `run`；获取失败时保留任务记录并给出下一步。
+### 登记宿主听稿
+
+对 `listening` 清单逐条按[直听](runtime.md)听完整条原声，再将这一条的听稿写到任务目录的独立 JSON 文件。把该条 `source_sha256` 原样填入，`heard_until` 为实际听到的音轨末尾秒数，`text` 为正文。未听全时禁止登记完整稿。画面没有声音或全程无可辨认语音时，明确说明，不能虚构内容。只有可靠原始时码时才可附 `timing_source` 和 `segments`，每句包含 `start`、`end` 和 `text`，单位秒。默认分句从音轨开头计时，登记时自动加上 `audio_offset`。已有原片时间码时填 `"timebase": "video"`，无需手动平移。`heard_until` 始终从音轨开头计时。
+
+仅博主分析可在听完全程并确认无口播后，用 `"no_speech": true` 代替正文，仍需 `source_sha256` 和 `heard_until`，不要附分句。听不清、未听完或无法播放时保留缺口。
+
+```powershell
+& $dyRun attach <task> --item <id> --file '<听稿.json>'
+& $dyRun prepare --astra --task <task> --cached-only
+```
+
+清单仍有缺项时继续原任务。只在登记完成后校对。不需要校对时用 `deliver <task> --kind raw` 并说明是初稿。
 
 ### 统一的 tell_user
 
-JSON 统一出口保证 `tell_user` 始终存在且是字符串；没有要转告的话时为空，Agent 对不为空的内容原样转告。错误仍保留 `error`，同时给出中文解释；只有参数解析错误提示查看 `--help`。命令自己的话每次照常返回，再拼接三类全局提醒：更新提示、后台模型下载进度、获取失败的退路“在抖音 App 里保存到本地，再把文件拖给我。”。按完整句去重，每类只加简短说明，不截断命令自己的话。
+任务消息按实际状态解释，只有 `needs_listening` 需要继续听写。
 
-更新检查沿用原缓存及会话机制，在 `prepare`、`quick`、`plan`、`plan-text`、`creator plan` 和 `kb context` 的 JSON 中提醒，不再写 stderr。更新按版本对、下载按模型、获取退路按固定话术在同一会话最多提醒一次；命令自己的疑点和等待提示不受影响。会话沿用 `--session-id`／`CY_SESSION_ID`／Codex 线程编号；没有真实会话编号或无法保存去重记录时，程序不能保证跨命令去重；仍按入口要求原样转告 `tell_user`，不虚构会话编号。全局提醒只加入输出，不写入任务话术，避免续做时重复提醒。
+更新检查沿用原缓存及会话机制，在 `prepare`、`quick`、`plan`、`plan-text`、`creator plan` 和 `kb context` 的 JSON 中提醒，不再写 stderr。更新按版本对、获取退路按固定话术在同一会话最多提醒一次；命令自己的疑点和等待提示不受影响。会话沿用 `--session-id`／`CY_SESSION_ID`／Codex 线程编号；没有真实会话编号或无法保存去重记录时，程序不能保证跨命令去重；仍按入口要求原样转告 `tell_user`，不虚构会话编号。全局提醒只加入输出，不写入任务话术，避免续做时重复提醒。
 
 ```powershell
 & $dyRun plan '<链接、分享文案、本地媒体或 TXT 链接清单>'
@@ -47,9 +58,9 @@ JSON 统一出口保证 `tell_user` 始终存在且是字符串；没有要转�
 
 ## Agent 接力
 
-识别或导入后，正常任务进入 `awaiting_review`。豆包和本地媒体任务都自动准备[疑点清单](suspects.md)。用 `prepare --astra --task <task>` 复用成功项，按实际能力加 `--images`、`--audio`，完整分析加 `--mode analysis`。先按[共用规则](suite.md)独立通读和交叉核查，实际校对后按[校对单](content.md#校对检查记录)执行 `finish`。它已经登记校对并核对交付，后续分析、改写或编译按原任务目的继续。
+登记听稿或导入后，正常任务进入 `awaiting_review`。媒体任务自动准备[疑点清单](suspects.md)。用 `prepare --astra --task <task>` 复用成功项，按实际能力加 `--images`、`--audio`，完整分析加 `--mode analysis`。先按[共用规则](suite.md)独立通读和交叉核查，实际校对后按[校对单](content.md#校对检查记录)执行 `finish`。它已经登记校对并核对交付，后续分析、改写或编译按原任务目的继续。
 
-以下旧流程保留给手工登记、历史稿和定点核查。`run`、`show` 返回 `results[].suspects` 的文件路径与各类数量，任务级 `suspects` 汇总计数；旧结果可用 `suspects <task>` 补算。先读清单和相关正文，按[三类校对边界](content.md#校对边界)及[当前会话的实际能力](review-capabilities.md)，针对需要的范围用 `prepare-review` 准备材料并实际完成校对；用户明确只看已有材料时加 `--cached-only`，缺失则报告，不联网补取。另存每条正文文件，再依 results 顺序传递多个 `--file`。准备材料不会调用 ASR 或登记完成状态：
+以下旧流程保留给手工登记、历史稿和定点核查。`run`、`show` 返回 `results[].suspects` 的文件路径与各类数量，任务级 `suspects` 汇总计数；旧结果可用 `suspects <task>` 补算。先读清单和相关正文，按[三类校对边界](content.md#校对边界)及[当前会话的实际能力](review-capabilities.md)，针对需要的范围用 `prepare-review` 准备材料并实际完成校对；用户明确只看已有材料时加 `--cached-only`，缺失则报告，不联网补取。另存每条正文文件，再依 results 顺序传递多个 `--file`。准备材料不会将任务标记为已校对：
 
 ```powershell
 & $dyRun register-review <task> --file '<校对1.txt>' --file '<校对2.txt>'
@@ -63,18 +74,19 @@ JSON 统一出口保证 `tell_user` 始终存在且是字符串；没有要转�
 
 任务记录中的结果、正文、交付与归档路径相对 workspace 保存，命令输出附带 `workspace`，向用户报告时拼成完整路径。目录改名或移动后用 `init --register` 重新登记，用户输入、知识库目标和发布清单仍按实际路径核对。
 
-其他参考中的 `$dyPython` 可取 doctor 的 `runtime_python`，`$dyBrain` 为 `<skill>\scripts\brain.py`。纯文稿处理尚未安装完整媒体环境时，可用已有 Python 执行 `brain.py --workspace '<实际工作目录>' plan-text ...`，无需安装浏览器或语音 Key。媒体任务默认仍使用上述已登记入口。
+其他参考中的 `$dyPython` 可取 doctor 的 `runtime_python`，`$dyBrain` 为 `<skill>\scripts\brain.py`。纯文稿处理尚未安装完整媒体环境时，可用已有 Python 执行 `brain.py --workspace '<实际工作目录>' plan-text ...`，无需安装浏览器。媒体任务默认仍使用上述已登记入口。
 
 每批手工登记也要在任务目录 `checks/校对检查-vN.md` 写明原始序号、版本路径、含标点的全部改动及依据、实看实听范围、未解疑点和缺口。新流程由 `finish` 自动记录。压缩或明显删减时按[文稿改写的“压缩前后对照”](content-writing.md#压缩前后对照)使用 `scripts/compare_text.py` 计算并保存对照。常规处理直接完成，不增加确认轮次。
 
 `deliver --kind raw` 用于明确需要原文的交付。合并稿使用 UTF-8 BOM、Windows 换行，每条一段；来源与日志不混进正文。新版文件以内容哈希区分，旧版保留。
 
-分析稿单独保存 Markdown，再调用 `finish-analysis <task> --file '<分析稿.md>'`。用户已经授权分析而任务 purpose 兼含入库时，在任务目录留分析稿并继续对应入库阶段，不伪造 finish-analysis 的状态。
+分析稿按用户指定路径保存，未指定时放在 `我的成果/内容分析/<task>/` 下的独立 Markdown 中，再调用 `finish-analysis <task> --file '<分析稿.md>'`。用户已经授权分析而任务 purpose 兼含入库时，在任务目录留分析稿并继续对应入库阶段，不伪造 finish-analysis 的状态。
 
 | 状态 | 接下来做什么 |
 |---|---|
 | needs_intent | 目标不清时问；已清楚则记录实际指令 |
 | confirmed | 执行 run |
+| needs_listening | 按 `listening` 逐条听取原片，完成后用 `attach` 登记 |
 | awaiting_review | Agent 完成并登记校对 |
 | ready_to_deliver | 生成并检查交付文件 |
 | awaiting_analysis | 完成分析稿并登记 |
@@ -83,21 +95,21 @@ JSON 统一出口保证 `tell_user` 始终存在且是字符串；没有要转�
 | incomplete / failed | 保留结果、说明失败；需要重试时取得实际重试指令 |
 | completed / published | 核对实际交付或发布回执，说明未验证部分 |
 
-## 复用与重试
+## 复用与导出
 
-续跑先在本地检查成功缓存，符合媒体内容／ID、识别参数和版本时直接复用，再为未就绪素材联网；已成功分片也会复用。用户明确重新识别时，confirm 加 `--retranscribe`，另存版本。
+续跑先在本地检查成功缓存，符合媒体内容／ID、来源和版本时直接复用，再为未就绪素材联网。用户明确重新识别时，confirm 加 `--retranscribe`，另存版本。
 
-失败或结果未知的付费请求不自动重提；核对后用户明确要求重试，用 `run <task> --retry-evidence '<用户实际原话>'`。成功分片仍复用。
+历史语音服务的失败回执仅供追溯。缺少正文时由当前宿主听取原片，保留旧文件。
 
-SRT 用 `export-srt <task>` 从已存时间生成机器原文字幕，写在识别结果旁，不重新调用识别；原始文本没有时间信息时不能编造 SRT。用途改变可以建立新任务并复用成功缓存，用户真实后续指令已经足以记录用途，不重复问一遍。
+SRT 用 `export-srt <task>` 从已存时间生成转写初稿字幕，写在识别结果旁，不重新调用识别；原始文本没有时间信息时不能编造 SRT。用途改变可以建立新任务并复用成功缓存，用户真实后续指令已经足以记录用途，不重复问一遍。
 
 ```powershell
 & $dyRun export-srt <task> --reviewed                                    # 校对版字幕，沿用识别分句时间
 & $dyRun export-srt <task> --reviewed --max-chars 14 --strip-end-punct   # 竖屏短视频：短行、去首尾逗号句号
 ```
 
-校对登记后，`--reviewed` 把已登记的校对稿按字对齐回识别分句，人名、数字等更正进入字幕，时间轴沿用原分句。`--max-chars` 是每条字幕的字数上限（标点不计，4–80），超长句按标点和字数拆成多条，拆分点的时间按字数比例估算；`--strip-end-punct` 去掉每条首尾的逗号、句号等，保留问号和感叹号。这两个参数也可单独用于机器原文。新字幕按内容哈希另存到 `outputs/deliveries/<task>/`，不覆盖旧文件，也不改变任务状态。
+校对登记后，`--reviewed` 把已登记的校对稿按字对齐回识别分句，人名、数字等更正进入字幕，时间轴沿用原分句。`--max-chars` 是每条字幕的字数上限（标点不计，4–80），超长句按标点和字数拆成多条，拆分点的时间按字数比例估算；`--strip-end-punct` 去掉每条首尾的逗号、句号等，保留问号和感叹号。这两个参数也可单独用于转写初稿。已初始化工作区的字幕按内容哈希另存到 `我的成果/字幕文件/<task>/`，未初始化的旧工作区沿用原位置，不覆盖旧文件，也不改变任务状态。
 
-只导出 `valid` 状态的校对稿；未登记、登记后又改过、文件缺失或依据过期的条目列在 `skipped`，不用机器原文顶替，按提示重新登记后再导出。校对稿与识别原文能对上的字不足 60% 时（多半是改写稿或登记错了条目）拒绝沿用时间轴；校对稿或识别原文只有标点、没有文字时记为 `unalignable`。被跳过的条目不影响同批其他条目导出。拆行优先落在标点、引号书名号、语气词之后或常见起词字之前；附近没有这类断点时才按字数拆。英文单词和数字不会被拆开，100,000 这类千分位逗号也不当作断句标点。交付前逐条看 `items[].check_cues`：`mostly_corrected` 表示这条大多是校对改过的字，`fast_reading` 表示读速超过每秒 12 字，二者都要抽查时间是否对齐；`split_by_length` 表示这条与下一条之间按字数硬拆，要看是否拆开了词语；确实拆开时向用户点明是第几条，方便在剪辑软件里手动调整。`dropped_segments` 是校对后已没有文字的原分句。向用户说明拆分时间属于估算，剪映等软件中的显示效果以实际导入为准。
+只导出 `valid` 状态的校对稿；未登记、登记后又改过、文件缺失或依据过期的条目列在 `skipped`，不用转写初稿顶替，按提示重新登记后再导出。校对稿与识别原文能对上的字不足 60% 时（多半是改写稿或登记错了条目）拒绝沿用时间轴；校对稿或识别原文只有标点、没有文字时记为 `unalignable`。被跳过的条目不影响同批其他条目导出。拆行优先落在标点、引号书名号、语气词之后或常见起词字之前；附近没有这类断点时才按字数拆。英文单词和数字不会被拆开，100,000 这类千分位逗号也不当作断句标点。交付前逐条看 `items[].check_cues`：`mostly_corrected` 表示这条大多是校对改过的字，`fast_reading` 表示读速超过每秒 12 字，二者都要抽查时间是否对齐；`split_by_length` 表示这条与下一条之间按字数硬拆，要看是否拆开了词语；确实拆开时向用户点明是第几条，方便在剪辑软件里手动调整。`dropped_segments` 是校对后已没有文字的原分句。向用户说明拆分时间属于估算，剪映等软件中的显示效果以实际导入为准。
 
 普通 `dy-...` 与博主 `creator-...` 是不同任务：普通 `export-srt`、`archive`、`publish` 等命令不能直接接 `creator-...`。组合处理时检查实际可用的源转写及目标库规则；没有直接入口就由 Agent 按请求准备和核验独立文件，不伪造调用结果。具体见[博主任务组合说明](creator.md#与普通文稿任务组合)。

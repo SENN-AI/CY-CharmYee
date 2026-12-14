@@ -1,8 +1,6 @@
 """Shared fixtures: import the Skill runtime and run it only against throwaway workspaces."""
 from __future__ import annotations
 
-import io
-import json
 import os
 import sys
 import tempfile
@@ -21,15 +19,8 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(SKILL_ROOT / "scripts" / "runtime"))
 sys.path.insert(0, str(SKILL_ROOT / "scripts"))
 
-from douyin_text import asr, content, credentials, vault, workflow, lexicon  # noqa: E402
+from douyin_text import content, host_transcript, workflow, lexicon  # noqa: E402
 from douyin_text.common import read_json, write_json  # noqa: E402
-
-
-class Response(io.BytesIO):
-    def __init__(self, text="嗯，原文原文。", status="20000000"):
-        super().__init__(json.dumps({"result": {"text": text, "utterances": [
-            {"text": text, "start_time": 0, "end_time": 100}] if text else []}}).encode())
-        self.headers = {"X-Api-Status-Code": status, "X-Tt-Logid": "test-log"}
 
 
 def path_fields(task: dict):
@@ -97,11 +88,20 @@ class WorkspaceCase(unittest.TestCase):
         return workflow.confirm(task["id"], purpose, "本次" + workflow.PURPOSES[purpose],
                                 instruction=instruction, root=self.root, **options)
 
-    def recognize_run(self, task: dict) -> dict:
-        with patch.object(credentials, "load", return_value={"api_key": "test-value"}), \
-                patch.object(asr.request, "urlopen", side_effect=lambda *a, **k: Response()), \
-                patch.object(vault, "publish", side_effect=AssertionError("unexpected vault publish")):
-            return workflow.run(task["id"], self.root)
+    def recognize_run(self, task: dict, *, segments=None, saved_scope=False) -> dict:
+        started = workflow.run(task['id'], self.root, saved_scope=saved_scope)
+        return self.attach_results(started, segments)
+
+    def attach_results(self, started, segments=None):
+        for row in started.get('listening', []):
+            total = row['audio_duration'] or row['duration']
+            cues = segments or [{'start': i, 'end': min(i + .1, total), 'text': '嗯，原文原文。'}
+                                for i in range(int(total) + 1) if i < total]
+            target = self.parent / (row['id'] + '.json')
+            write_json(target, {'text': ''.join(c['text'] for c in cues), 'heard_until': total,
+                       'source_sha256': row['source_sha256'], 'segments': cues, 'timing_source': 'fixture'})
+            started = host_transcript.attach(started['id'], row['id'], target, self.root)
+        return started
 
     def write_texts(self, task: dict, kind: str) -> list[Path]:
         folder = self.root / "runs" / task["id"] / kind

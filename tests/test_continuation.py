@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from unittest.mock import patch
 
-from support import WorkspaceCase, Response, credentials, content, workflow, read_json, write_json, SKILL_ROOT
+from support import WorkspaceCase, content, workflow, read_json, write_json, SKILL_ROOT
 from douyin_text import continuation, creator, creator_review, work
 from douyin_text.common import digest
 import test_creator
@@ -115,6 +115,7 @@ class ContinuationTests(WorkspaceCase):
         other.write_bytes(self.wav.read_bytes()[:-2] + b'\x01\x00')
         task = workflow.plan([str(self.wav), str(other)], self.root)
         workflow.confirm(task['id'], 'transcribe', '转写这两条', root=self.root)
+        self.recognize_run(self.task())  # The first item is already audible and registered before interruption.
         transcribe, calls = workflow.transcribe, []
         def interrupted(job, *args, **kwargs):
             calls.append(job['id'])
@@ -143,10 +144,8 @@ class ContinuationTests(WorkspaceCase):
         report = self.root / 'partial-analysis.md'
         report.write_text('只分析已取得的第一条，第二条缺失。', encoding='utf-8')
         self.assertEqual('incomplete', workflow.finish_analysis(fork['id'], report, self.root)['status'])
-        with patch.object(workflow.media, 'discover', side_effect=AssertionError('new discovery')), \
-             patch.object(credentials, 'load', return_value={'api_key': 'test-value'}), \
-             patch.object(workflow.asr.request, 'urlopen', side_effect=lambda *a, **k: Response()):
-            task = workflow.run(task['id'], self.root, saved_scope=True)
+        with patch.object(workflow.media, 'discover', side_effect=AssertionError('new discovery')):
+            task = self.recognize_run(task, saved_scope=True)
         self.assertEqual(2, len(task['results']))
         resumed = continuation.resume(task_id=task['id'], root=self.root)['recovery']
         self.assertEqual([], resumed['coverage']['gaps'])
@@ -229,9 +228,7 @@ class ContinuationTests(WorkspaceCase):
         for job in jobs:
             job['input'] = profile
         write_json(jobs_path, jobs)
-        with patch.object(workflow.media, 'acquire_batch', side_effect=AssertionError('profile refreshed')), \
-             patch.object(workflow.media, 'discover', side_effect=AssertionError('new scope')), \
-             patch.object(workflow.asr, 'recognize', side_effect=AssertionError('duplicate ASR')):
+        with patch.object(workflow.media, 'acquire_batch', side_effect=AssertionError('profile refreshed')), patch.object(workflow.media, 'discover', side_effect=AssertionError('new scope')):
             resumed = workflow.run(task['id'], self.root, saved_scope=True)
         self.assertEqual(original_ids, [x['id'] for x in resumed['results']])
         self.assertEqual('incomplete', resumed['status'])
@@ -338,10 +335,7 @@ class CreatorContinuationTests(WorkspaceCase):
     def test_offline_new_question_reuses_review_with_provenance_and_never_calls_network(self):
         original = self.analyzed()
         old_bytes = creator.task_path(original, self.root).read_bytes()
-        with patch.object(creator, 'discover', side_effect=AssertionError('refresh')), \
-             patch.object(creator.creator_files, 'download', side_effect=AssertionError('download')), \
-             patch.object(creator_review.review, 'cached_frames', side_effect=AssertionError('unnecessary frames')), \
-             patch.object(creator.asr, 'recognize', side_effect=AssertionError('ASR')):
+        with patch.object(creator, 'discover', side_effect=AssertionError('refresh')), patch.object(creator.creator_files, 'download', side_effect=AssertionError('download')), patch.object(creator_review.review, 'cached_frames', side_effect=AssertionError('unnecessary frames')):
             task = creator.reanalyze(original, '只分析开头', images=True, root=self.root)['task']
             self.assertEqual([], creator.load(task, self.root)['authorizations'])
             state = creator_review.prepare(task, root=self.root)
@@ -365,9 +359,7 @@ class CreatorContinuationTests(WorkspaceCase):
         task = creator.reanalyze(self.analyzed(), '新问题', root=self.root)['task']
         self.assertFalse(creator.load(task, self.root)['capabilities']['images'], 'New session capabilities must be explicit')
         for action in (lambda: creator.discover(task, root=self.root),
-                       lambda: creator.run(task, root=self.root),
-                       lambda: creator.preflight(task, root=self.root),
-                       lambda: creator.authorize(task, 'unused', 'new', root=self.root)):
+                       lambda: creator.run(task, root=self.root)):
             with self.assertRaisesRegex(ValueError, '离线'):
                 action()
 

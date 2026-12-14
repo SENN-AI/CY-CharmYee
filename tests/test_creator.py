@@ -2,13 +2,10 @@ from __future__ import annotations
 
 import copy
 import json
-import threading
-import time
-from pathlib import Path
 from unittest.mock import patch
 
-from support import Response, WorkspaceCase, read_json, write_json
-from douyin_text import asr, catalog, creator, creator_files, creator_review, credentials, workflow
+from support import WorkspaceCase, read_json, write_json
+from douyin_text import catalog, creator, creator_files, creator_review, workflow
 from douyin_text.common import digest, relative
 
 
@@ -43,7 +40,7 @@ class CreatorTests(WorkspaceCase):
         image = value['kind'] == 'images'
         file = folder / ('image.png' if image else 'source.mp4')
         if not file.exists():
-            file.write_bytes(b'fixture-content-' + value['id'].encode())
+            file.write_bytes((b'fixture-content-' + value['id'].encode()) if image else self.wav.read_bytes())
         asset = {'file': relative(root, file), 'sha256': digest(file), 'bytes': file.stat().st_size,
                  'width': 1280, 'height': 720, 'has_audio': True, 'duration': value.get('duration') or 1}
         return {'kind': value['kind'], 'complete': True, **({'images': [{**asset, 'index': 1}], 'errors': []}
@@ -54,19 +51,14 @@ class CreatorTests(WorkspaceCase):
         folder.mkdir(parents=True, exist_ok=True)
         for suffix in ('txt', 'md'):
             (folder / ('transcript.' + suffix)).write_text('完整测试口播。', encoding='utf-8')
-        write_json(folder / 'result.json', {'engine': 'doubao-auc-turbo', 'parameters': asr.PARAMETERS,
+        write_json(folder / 'result.json', {'engine': 'host', 'asr_profile': 'host-v1',
             'source': {'id': value['id']}, 'source_media_sha256': material['asset']['sha256'],
             'text': '完整测试口播。', 'segments': [],
             'output_sha256': {s: digest(folder / ('transcript.' + s)) for s in ('txt', 'md')}})
         return creator.cached_speech(value, root)
 
-    def approve(self, task, **kwargs):
-        quote = creator.preflight(task, root=self.root)['usage']
-        return creator.authorize(task, quote['token'], '用户授权本批测试识别', root=self.root, **kwargs)
-
     def test_share_profile_short_link_is_canonical_and_plan_is_unpaid(self):
-        with patch.object(creator.douyin_browser, 'resolve_url', return_value='https://www.iesdouyin.com/share/user/MS4test/?source=share'), \
-             patch.object(credentials, 'load', side_effect=AssertionError('paid access')):
+        with patch.object(creator.douyin_browser, 'resolve_url', return_value='https://www.iesdouyin.com/share/user/MS4test/?source=share'):
             result = creator.plan('长按复制 https://v.douyin.com/test/ 查看作品', mode='download', root=self.root)
         self.assertEqual('https://www.douyin.com/user/MS4test', creator.load(result['task'], self.root)['source'])
         self.assertFalse(result['complete'])
@@ -121,10 +113,8 @@ class CreatorTests(WorkspaceCase):
     def test_download_mode_never_loads_credentials_or_calls_recognition(self):
         task = self.make('download')
         self.feed(task, [post('100'), post('200', images=True)])
-        with patch.object(credentials, 'load', side_effect=AssertionError('credentials')), \
-             patch.object(asr, 'recognize', side_effect=AssertionError('ASR')):
-            result = creator.run(task, root=self.root, fetcher=self.material,
-                                 recognizer=lambda *a: self.fail('recognizer called'))
+        result = creator.run(task, root=self.root, fetcher=self.material)
+        self.assertEqual([], result['listening'])
         self.assertTrue(result['complete'])
         value = creator.load(task, self.root)
         target = self.path(value['items']['douyin-100']['download_file'])
@@ -132,105 +122,20 @@ class CreatorTests(WorkspaceCase):
         self.assertTrue(target.with_suffix('.txt').is_file())
         self.assertNotIn('douyin-200', value['items'])
 
-    def test_free_material_preparation_waits_for_frozen_batch_authorization(self):
+    def test_acquisition_waits_for_host_audio_without_billable_authorization(self):
+        from douyin_text import host_transcript
         task = self.make()
         self.feed(task, [post()])
-        creator.run(task, root=self.root, fetcher=self.material, recognizer=lambda *a: self.fail('unapproved ASR'))
-        self.assertEqual('awaiting_usage_confirmation', creator.load(task, self.root)['items']['douyin-100']['speech']['status'])
-        self.approve(task)
-        creator.run(task, root=self.root, fetcher=self.material, recognizer=self.recognition)
-        self.assertEqual(1, creator.summary(creator.load(task, self.root), self.root)['counts']['speech_ready'])
-        creator.run(task, root=self.root, fetcher=self.material, recognizer=lambda *a: self.fail('cached item rebilled'))
-
-    def test_changed_quote_and_new_posts_do_not_inherit_old_authorization(self):
-        task = self.make()
-        self.feed(task, [post()])
-        quote = creator.preflight(task, root=self.root)['usage']
-        self.feed(task, [post(), post('200')])
-        with self.assertRaisesRegex(ValueError, '变化'):
-            creator.authorize(task, quote['token'], '原来的授权', root=self.root)
-        selected = creator.preflight(task, item_ids=['douyin-100'], root=self.root)['usage']
-        creator.authorize(task, selected['token'], '只识别第一条', root=self.root)
-        called = []
-        def recognize(value, *args):
-            called.append(value['id'])
-            return self.recognition(value, *args)
-        creator.run(task, root=self.root, fetcher=self.material, recognizer=recognize)
-        self.assertEqual(['douyin-100'], called)
-
-    def test_audio_budget_stops_new_requests_and_unknown_requests_are_not_retried(self):
-        task = self.make()
-        self.feed(task, [post('100'), post('200')])
-        self.approve(task, max_audio_seconds=1)
-        called = []
-        def recognize(value, *args):
-            called.append(value['id'])
-            return self.recognition(value, *args)
-        creator.run(task, root=self.root, fetcher=self.material, recognizer=recognize)
-        self.assertEqual(1, len(called))
-        blocked = next(p for p in creator.records(creator.load(task, self.root), self.root) if p['id'] not in called)
-        ledger = self.root / '.cache' / blocked['id'] / workflow.version_for(creator.speech_task(blocked)) / 'chunk-00000.json'
-        write_json(ledger, {'status': 'outcome_unknown', 'request_id': 'not-resubmit'})
-        creator.run(task, root=self.root, fetcher=self.material, recognizer=lambda *a: self.fail('unknown request retried'))
-        self.assertEqual('not-resubmit', read_json(ledger)['request_id'])
-
-    def audio_material(self, value, task, root, timeout):
-        result = self.material(value, task, root, timeout)
-        path = root / result['asset']['file']
-        path.write_bytes(self.wav.read_bytes())
-        result['asset'].update(sha256=digest(path), bytes=path.stat().st_size, duration=3.2)
-        return result
-
-    def test_pre_submission_failure_releases_budget_for_same_authorized_item(self):
-        task = self.make()
-        self.feed(task, [post(duration=3200)])
-        self.approve(task, max_audio_seconds=3.2)
-        with patch.object(credentials, 'load', side_effect=RuntimeError('credentials missing')), \
-                patch.object(asr, 'recognize', side_effect=AssertionError('must not submit')):
-            creator.run(task, root=self.root, fetcher=self.audio_material)
-        self.assertEqual(0, creator.load(task, self.root)['authorizations'][0]['reserved_audio_seconds'])
-        with patch.object(credentials, 'load', return_value={'api_key': 'fixture'}), \
-                patch.object(asr.request, 'urlopen', side_effect=lambda *a, **k: Response()):
-            result = creator.run(task, root=self.root, fetcher=self.audio_material)
-        self.assertEqual(1, result['counts']['speech_ready'])
-
-    def test_partial_submission_only_releases_provably_unsubmitted_audio(self):
-        task = self.make()
-        self.feed(task, [post(duration=3200)])
-        self.approve(task, max_audio_seconds=3.2)
-        with patch.object(credentials, 'load', side_effect=[{'api_key': 'fixture'}, RuntimeError('credentials missing')]), \
-                patch.object(asr.request, 'urlopen', side_effect=lambda *a, **k: Response()):
-            creator.run(task, root=self.root, fetcher=self.audio_material)
-        value = creator.records(creator.load(task, self.root), self.root)[0]
-        receipts = creator.prior_requests(value, self.root)
-        self.assertEqual(1, len(receipts))
-        self.assertEqual('succeeded', receipts[0]['status'])
-        self.assertLess(receipts[0]['audio_duration'], 3.2)
-        self.assertAlmostEqual(receipts[0]['audio_duration'], creator.load(task, self.root)['authorizations'][0]['reserved_audio_seconds'])
-        with patch.object(credentials, 'load', return_value={'api_key': 'fixture'}), \
-                patch.object(asr.request, 'urlopen', side_effect=lambda *a, **k: Response()) as submitted:
-            result = creator.run(task, root=self.root, fetcher=self.audio_material)
-        self.assertEqual(3, submitted.call_count)
-        self.assertEqual(1, result['counts']['speech_ready'])
-        self.assertAlmostEqual(3.2, creator.load(task, self.root)['authorizations'][0]['reserved_audio_seconds'])
-
-    def test_unknown_submission_keeps_reserved_budget_and_is_not_retried(self):
-        task = self.make()
-        self.feed(task, [post(duration=3200)])
-        self.approve(task, max_audio_seconds=3.2)
-        with patch.object(credentials, 'load', return_value={'api_key': 'fixture'}), \
-                patch.object(asr, 'recognize', side_effect=asr.OutcomeUnknown('connection lost')):
-            creator.run(task, root=self.root, fetcher=self.audio_material)
-        value = creator.records(creator.load(task, self.root), self.root)[0]
-        receipts = creator.prior_requests(value, self.root)
-        self.assertEqual(1, len(receipts))
-        self.assertEqual('outcome_unknown', receipts[0]['status'])
-        self.assertLess(receipts[0]['audio_duration'], 3.2)
-        self.assertAlmostEqual(receipts[0]['audio_duration'], creator.load(task, self.root)['authorizations'][0]['reserved_audio_seconds'])
-        with patch.object(asr, 'recognize', side_effect=AssertionError('unknown request retried')):
-            result = creator.run(task, root=self.root, fetcher=self.audio_material)
-        self.assertEqual(0, result['counts']['speech_ready'])
-        self.assertEqual(1, result['counts']['failed_items'])
+        result = creator.run(task, root=self.root, fetcher=self.material)
+        self.assertEqual('needs_listening', result['status'])
+        row, = result['listening']
+        text = self.parent / 'draft.json'
+        write_json(text, {'text': '这是一份口播测试。', 'heard_until': row['audio_duration'],
+                          'source_sha256': row['source_sha256']})
+        attached = host_transcript.attach(task, row['id'], text, self.root)
+        self.assertEqual(1, attached['counts']['speech_ready'])
+        self.assertEqual([], attached['listening'])
+        self.assertFalse(attached['complete'])
 
     def test_export_detects_missing_or_changed_delivered_video_without_overwriting(self):
         task = self.make(mode='download')
@@ -279,36 +184,9 @@ class CreatorTests(WorkspaceCase):
         self.assertEqual(b'preserve user changes', target.read_bytes())
         self.assertEqual(['douyin-100', 'douyin-200', 'douyin-100', 'douyin-100'], fetched)
 
-    def test_download_and_recognition_overlap_with_bounded_parallelism(self):
-        task = self.make()
-        self.feed(task, [post('100'), post('200'), post('300')])
-        self.approve(task)
-        recognition_started = threading.Event()
-        active, peak, lock = 0, 0, threading.Lock()
-        def fetch(value, *args):
-            nonlocal active, peak
-            with lock:
-                active += 1
-                peak = max(peak, active)
-            if value['id'] == 'douyin-200':
-                self.assertTrue(recognition_started.wait(5), 'recognition waited for every download')
-            result = self.material(value, *args)
-            with lock:
-                active -= 1
-            return result
-        def recognize(value, *args):
-            recognition_started.set()
-            return self.recognition(value, *args)
-        creator.run(task, root=self.root, download_workers=2, fetcher=fetch, recognizer=recognize)
-        self.assertLessEqual(peak, 2)
-        self.assertEqual(3, creator.summary(creator.load(task, self.root), self.root)['counts']['speech_ready'])
-
     def test_missing_duration_stays_unknown_and_csv_does_not_invent_zero(self):
         task = self.make()
         self.feed(task, [post(duration=None, desc='=dangerous_formula')])
-        quote = creator.preflight(task, price_per_hour=2, root=self.root)['usage']
-        self.assertEqual(1, quote['unknown_duration_items'])
-        self.assertIsNone(quote['estimated_cost'])
         exported = creator.export(task, root=self.root)
         destination = self.root / exported['delivery_directory']
         import csv
@@ -405,8 +283,7 @@ class CreatorTests(WorkspaceCase):
         creator_review.record(task, self.answer(task, claimed['packet']), 'tester', root=self.root)
         self.feed(task, [post(images=True), post('200')])
         result = creator.run(task, item_ids=['douyin-100'], root=self.root,
-                             fetcher=lambda *args: self.fail('unchanged analysis fetched media'),
-                             recognizer=lambda *args: self.fail('unchanged analysis submitted ASR'))
+                             fetcher=lambda *args: self.fail('unchanged analysis fetched media'))
         self.assertEqual(1, result['counts']['fully_analyzed'])
         with patch.object(creator_review, '_packet_input', side_effect=AssertionError('unready item prepared')):
             prepared = creator_review.prepare(task, root=self.root)
@@ -486,14 +363,15 @@ class CreatorTests(WorkspaceCase):
     def test_new_analysis_instruction_keeps_transcript_but_uses_a_new_analysis_key(self):
         original = self.make(instruction='分析教学方法')
         self.feed(original, [post()])
-        self.approve(original)
-        creator.run(original, root=self.root, fetcher=self.material, recognizer=self.recognition)
+        old = creator.load(original, self.root)
+        post_row = creator.records(old, self.root)[0]
+        self.recognition(post_row, self.material(post_row, old, self.root, 30), self.root, '')
+        creator.run(original, root=self.root, fetcher=self.material)
         prior = creator.load(original, self.root)
         row = creator.records(prior, self.root)[0]
         another = self.make(instruction='分析开头和表达结构')
         self.feed(another, [post()])
-        creator.run(another, root=self.root, fetcher=self.material,
-                    recognizer=lambda *args: self.fail('new analysis instruction must not resubmit speech'))
+        creator.run(another, root=self.root, fetcher=self.material)
         current = creator.load(another, self.root)
         self.assertEqual(prior['items'][row['id']]['speech']['result'], current['items'][row['id']]['speech']['result'])
         self.assertNotEqual(creator.analysis_key(row, prior), creator.analysis_key(row, current))

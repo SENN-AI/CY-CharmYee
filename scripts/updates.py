@@ -142,7 +142,7 @@ def run_installer(source: Path, skill: Path, state: Path, workspace: Path, log: 
     command = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
                str(source / "scripts/install.ps1"), "-Agent", "custom", "-SkillsRoot", str(skill.parent),
                "-StateDirectory", str(state), "-Workspace", str(workspace),
-               "-PythonExecutable", sys.executable, "-NoApiWindow"]
+               "-PythonExecutable", sys.executable]
     environment = {**os.environ, "CY_UPDATE_CHECK": "0", "CY_STATE_DIR": str(state), "CY_UPDATE_ID": operation}
     timed_out = False
     with log.open("w", encoding="utf-8") as stream:

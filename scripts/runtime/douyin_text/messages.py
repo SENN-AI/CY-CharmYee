@@ -8,11 +8,11 @@ import os
 import re
 from pathlib import Path
 
-from . import acquisition, identity, models
+from . import acquisition, identity
 from .common import ROOT, SKILL_ROOT, inside, read_json
 
 ACQUISITION_FALLBACK = '在抖音 App 里保存到本地，再把文件拖给我。'
-ACQUISITION_STAGES = {'metadata', 'audio', 'acquisition', 'download'}
+ACQUISITION_STAGES = {'metadata', 'audio', 'video', 'acquisition', 'download'}
 ACQUISITION_REASONS = {'metadata_unavailable', 'media_unavailable', 'navigation_timeout',
                        'http_error', 'browser_error', 'verification_required', 'login_required',
                        'acquisition_timeout', 'acquisition_error'}
@@ -129,23 +129,6 @@ def error_result(exc: Exception, command: str = '') -> dict:
     return result
 
 
-def download_notice(result: dict) -> tuple[str, str]:
-    state = result.get('model_status') or (result if 'download_active' in result else None)
-    if state is None:
-        # Read only the download receipt, avoiding model hashing on every command.
-        _, folder, _ = models._model(models.DEFAULT_MODEL)
-        progress = models._read(folder, 'progress.json')
-        active = progress.get('state') in models.ACTIVE and models._alive(progress)
-        state = {'download_active': active, 'progress': progress, 'model': models.DEFAULT_MODEL}
-    if not state.get('download_active'):
-        return '', ''
-    progress = state.get('progress', {})
-    total, done = progress.get('total_bytes', 0), progress.get('downloaded_bytes', 0)
-    amount = f'已完成 {min(100, done / total * 100):.1f}%' if total else f'已下载 {done / 1024 / 1024:.1f} MB'
-    return ('model-download:' + state.get('model', models.DEFAULT_MODEL),
-            f'模型正在后台下载，{amount}；可用 models status 查看进度，models cancel 取消。')
-
-
 def tell_user(result: dict, *, command: str = '', update_notice: str = '', root: Path = ROOT) -> dict:
     own = result.get('tell_user')
     if not isinstance(own, str) or not own.strip():
@@ -161,12 +144,6 @@ def tell_user(result: dict, *, command: str = '', update_notice: str = '', root:
             (command == 'doctor' and result.get('status') == 'environment_ready')):
         own = ''
     extra = []
-    try:
-        key, notice = download_notice(result)
-        if notice and once(key):
-            extra.append(notice)
-    except (OSError, ValueError, RuntimeError, KeyError):
-        pass  # An optional download notice must not hide the command's own result/error.
     if acquisition_failed(result, command, root) and once('acquisition-fallback'):
         extra.append(ACQUISITION_FALLBACK)
     if command in {'quick', 'prepare', 'plan', 'plan-text', 'creator plan', 'kb context'}:

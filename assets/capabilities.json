@@ -1,8 +1,22 @@
 {
-  "revision": 6,
+  "revision": 7,
   "intro": {
-    "zh": "我是承意 CY-CharmYee。承你所想，会你所意。我是在你电脑上运行的个人知识与决策伙伴：把你看到、听到、经历的变成资料，在知识库里积累并随时查找；做决定时调出相关依据，记下选择和理由，参与对话时在开头提醒到期复盘。",
-    "en": "Meet CY-CharmYee, your personal knowledge and decision companion running on your computer. Turn what you see, hear, and experience into sources, build a searchable knowledge base, then retrieve evidence for decisions, record your choices and reasons, and get due-review reminders at the start of conversations where the suite is in use."
+    "zh": "你好，我是承意。承你所想，会你所意。",
+    "en": "Hello, I’m CY-CharmYee. I help turn your ideas into action."
+  },
+  "start": {
+    "zh": [
+      "处理内容 · 发一条视频或一篇文稿，我可以转写、分析或改写。",
+      "建立知识库 · 把选中的资料整理到一起，以后随时能查。",
+      "做你的个人助手 · 帮你比较方案，记下决定，到期一起复盘。",
+      "直接说你想做什么就好。"
+    ],
+    "en": [
+      "Work with content · Send a video or draft for a transcript, analysis or rewrite.",
+      "Build a knowledge base · Organize selected material for later search.",
+      "Use a personal assistant · Compare options, record decisions and revisit them when due.",
+      "Tell me what you’d like to do."
+    ]
   },
   "capabilities": [
     {
@@ -10,12 +24,12 @@
       "zh": {
         "title": "提取文字与校对",
         "example": "把这条视频转成文字，检查专名",
-        "outcome": "抖音、本地音视频或批量素材的逐字稿、校对稿与疑点；默认用豆包识别，需配置语音凭据；本地识别须显式配置"
+        "outcome": "由当前宿主听原声并校对，不需要独立语音服务。"
       },
       "en": {
         "title": "Transcribe and proofread",
         "example": "Transcribe this video and check names",
-        "outcome": "Raw and reviewed transcripts from Douyin, local media, or batches, with uncertainties; Doubao is the default and needs speech credentials; local recognition requires explicit configuration"
+        "outcome": "Listen and transcribe in the current host, with no separate speech service."
       }
     },
     {
@@ -23,12 +37,12 @@
       "zh": {
         "title": "分析内容与博主",
         "example": "按时间分析这个博主的内容和选题",
-        "outcome": "有作品依据的逐条分析、阶段与账号总结；也能只分析已有文稿或标题文案，无需新增语音识别"
+        "outcome": "结合听到的原声和已核对画面，说明观点、依据、例子和缺口。"
       },
       "en": {
         "title": "Analyze content and creators",
         "example": "Analyze this creator's content and topics over time",
-        "outcome": "Evidence-based item, period, and account analysis; existing text or captions-only analysis needs no new speech recognition"
+        "outcome": "Report claims, evidence, examples and gaps from the inspected material."
       }
     },
     {
@@ -62,12 +76,12 @@
       "zh": {
         "title": "整理与导出",
         "example": "把这批文稿按顺序整理成 TXT，再导出已有识别的字幕",
-        "outcome": "顺序编号的 TXT、Markdown 或基于已有识别时码的 SRT；校对后可导出沿用原时码的校对版字幕，并按每行字数拆短；已有 SRT 可交给 Agent 保留时码处理，纯文本不能凭空生成准确时码"
+        "outcome": "交付文稿。已有可靠时间信息时可另存字幕。"
       },
       "en": {
         "title": "Organize and export",
         "example": "Combine these drafts into ordered TXT and export subtitles from existing recognition",
-        "outcome": "Ordered TXT, Markdown, or SRT from existing recognition timing; reviewed subtitles keep that timing and can be split into short lines; an Agent can edit existing SRT while preserving timing, but plain text cannot supply accurate timestamps"
+        "outcome": "Deliver text and export subtitles when valid timestamps exist."
       }
     },
     {
@@ -101,7 +115,7 @@
       "zh": {
         "title": "全文搜索",
         "example": "找找转写稿和知识库里提到换岗的资料，给我出处",
-        "outcome": "搜索转写稿、校对稿及已开启知识库索引中的页面和决策记录，按相关程度给出出处与片段；无需语音 Key"
+        "outcome": "搜索转写稿、校对稿及已开启知识库索引中的页面和决策记录，按相关程度给出出处与片段"
       },
       "en": {
         "title": "Full-text search",
@@ -138,29 +152,23 @@
     {
       "id": "setup",
       "zh": {
-        "title": "配置、排障与更新",
-        "example": "帮我配置语音，或检查这个 Skill 有没有新版",
-        "outcome": "引导配置、检查环境、迁移目录、定位失败和更新；需要登录时由你本人完成"
+        "title": "安装与更新",
+        "example": "检查承意是否需要更新",
+        "outcome": "检查运行环境、工作区和版本。"
       },
       "en": {
-        "title": "Setup, diagnostics, and updates",
-        "example": "Help me configure speech or check for a Skill update",
-        "outcome": "Guided setup, local checks, migration, troubleshooting, and updates; complete any needed login yourself"
+        "title": "Setup and updates",
+        "example": "Check for a Skill update",
+        "outcome": "Check runtime, workspace and version."
       }
     }
   ],
   "notes": {
     "zh": [
-      "第一次先准备运行环境；语音 Key、知识库和抖音登录按任务需要配置，已有配置直接复用。不要把 Key 发到聊天里。",
-      "语音识别可能收费；博主批量分析先展示本批新增用量并取得授权，普通转写按本次明确要求执行并说明计费环节。仅下载和已有文字处理不调用语音识别，Agent 平台自身成本另计。",
-      "先在聊天里看到正文或分析结论、依据和处理范围，再获取详细文件。只能处理当前可访问的作品，缺失项会明确列出。",
-      "整套安装包含总入口和 6 个业务入口，共用配置与任务材料；直接说需求即可，熟悉后也可以点名使用某个入口。"
+      "只在当前宿主能接收声音且用户允许时听写。知识库按需开启。"
     ],
     "en": [
-      "Prepare the local runtime first. Configure speech credentials, a knowledge destination, or Douyin login only when the task needs them. Reuse existing settings; never send keys in chat.",
-      "Speech recognition may incur charges. Preview and authorize new speech usage for a creator batch; ordinary transcription follows the explicit request with its paid step explained. Downloads and existing text make no speech calls; Agent platform costs are separate.",
-      "See readable text or analysis, evidence, and coverage in chat before opening detailed files. Only currently accessible posts can be processed; gaps are reported.",
-      "The suite includes one coordinator and six business entrypoints sharing configuration and task materials. Describe your goal, or name a specific entrypoint when you prefer."
+      "Audio requires a compatible host and permission. Knowledge storage is optional."
     ]
   }
 }

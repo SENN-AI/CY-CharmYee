@@ -1,28 +1,25 @@
 from __future__ import annotations
 
-import io
-import json
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
-from urllib import error
 
 import support  # noqa: F401  # must precede douyin_text: sets the runtime path and a guarded default workspace
-from douyin_text import asr, content, credentials, media, vault, workflow
+from douyin_text import content, media, vault, workflow
 from douyin_text.common import read_json, write_json
-from support import Response, WorkspaceCase
+from support import WorkspaceCase
 
 
 class WorkflowTests(WorkspaceCase):
     def test_bare_or_verb_containing_input_waits_without_external_work(self):
         task = workflow.plan(["转写 https://www.douyin.com/video/1234567890123456789"], self.root)
         self.assertEqual("needs_intent", task["status"])
-        with patch.object(media, "discover") as discover, patch.object(asr, "recognize") as recognize:
+        with patch.object(media, "discover") as discover:
             with self.assertRaisesRegex(ValueError, "先询问"):
                 workflow.run(task["id"], self.root)
             discover.assert_not_called()
-            recognize.assert_not_called()
+            self.assertFalse((self.root / 'outputs').exists())
 
     def test_link_list_handles_chinese_punctuation_and_rejects_other_hosts(self):
         path = self.root / "links.txt"
@@ -43,25 +40,6 @@ class WorkflowTests(WorkspaceCase):
         with self.assertRaisesRegex(ValueError, "缺少发布时间"):
             media.select_jobs([{"id": "unknown"}], {"latest": 1})
 
-    def test_http_payload_preserves_verbatim_and_checks_service_status(self):
-        captured = []
-        def transport(req, **kwargs):
-            captured.append(req)
-            return Response()
-        with patch.object(asr.request, "urlopen", side_effect=transport):
-            result = asr.recognize(self.wav, {"api_key": "test-value"}, self.root / "response.json")
-        payload = json.loads(captured[0].data)
-        self.assertEqual("嗯，原文原文。", result["text"])
-        self.assertFalse(payload["request"]["enable_ddc"])
-        self.assertFalse(payload["request"]["enable_itn"])
-        self.assertIn("data", payload["audio"])
-        self.assertNotIn("url", payload["audio"])
-        self.assertEqual("test-value", captured[0].get_header("X-api-key"))
-        self.assertNotIn("test-value", (self.root / "response.json").read_text(encoding="utf-8"))
-        with patch.object(asr.request, "urlopen", return_value=Response(status="45000000")):
-            with self.assertRaises(asr.ASRError):
-                asr.recognize(self.wav, {"app_id": "example", "access_key": "test-value"}, self.root / "error.json")
-
     def test_real_ffmpeg_multichunk_outputs_reuse_and_srt_without_cloud_recall(self):
         task = self.recognize_run(self.task())
         self.assertEqual("awaiting_review", task["status"])
@@ -73,32 +51,10 @@ class WorkflowTests(WorkspaceCase):
         self.assertEqual(result["text"] + "\n", self.path(item["text"]).read_text(encoding="utf-8"))
         self.assertTrue(self.path(item["markdown"]).read_text(encoding="utf-8").endswith(result["text"] + "\n"))
         second = self.task()
-        with patch.object(asr, "recognize", side_effect=AssertionError("duplicate billing")):
-            reused = workflow.run(second["id"], self.root)
-            self.assertEqual("reused", reused["results"][0]["status"])
-            srt = workflow.export_srt(second["id"], self.root)
-            self.assertIn("00:00:03,", Path(srt[0]).read_text(encoding="utf-8"))
-
-    def test_unknown_request_requires_explicit_retry_and_keeps_successful_chunks(self):
-        task = self.task()
-        calls = 0
-        def transport(*args, **kwargs):
-            nonlocal calls
-            calls += 1
-            if calls == 2:
-                raise error.URLError("test timeout")
-            return Response()
-        with patch.object(credentials, "load", return_value={"api_key": "test"}), \
-                patch.object(asr.request, "urlopen", side_effect=transport):
-            first = workflow.run(task["id"], self.root)
-            self.assertEqual("incomplete", first["status"])
-            self.assertEqual(2, calls)
-            again = workflow.run(task["id"], self.root)
-            self.assertEqual("incomplete", again["status"])
-            self.assertEqual(2, calls)
-            done = workflow.run(task["id"], self.root, retry_evidence="核对后重试失败段")
-            self.assertEqual("awaiting_review", done["status"])
-            self.assertEqual(5, calls)  # four chunks, one failed attempt, successful first chunk reused
+        reused = workflow.run(second["id"], self.root)
+        self.assertEqual("reused", reused["results"][0]["status"])
+        srt = workflow.export_srt(second["id"], self.root)
+        self.assertIn("00:00:03,", Path(srt[0]).read_text(encoding="utf-8"))
 
     def test_analysis_waits_for_review_and_original_cannot_be_reused(self):
         task = self.recognize_run(self.task("analyze"))
@@ -138,32 +94,9 @@ class WorkflowTests(WorkspaceCase):
         task = self.recognize_run(self.task())
         raw = self.path(task["results"][0]["markdown"])
         raw.write_text("用户编辑", encoding="utf-8")
-        with patch.object(asr, "recognize", side_effect=AssertionError("must not rebill")):
-            second = workflow.run(self.task()["id"], self.root)
+        second = workflow.run(self.task()["id"], self.root)
         self.assertEqual("incomplete", second["status"])
         self.assertEqual("用户编辑", raw.read_text(encoding="utf-8"))
-
-    def test_dpapi_roundtrip_uses_only_synthetic_secret(self):
-        sample = b"synthetic-test-only-not-a-real-key"
-        encrypted = credentials.protect(sample)
-        self.assertNotIn(sample, encrypted)
-        self.assertEqual(sample, credentials.protect(encrypted, decrypt=True))
-
-    def test_accidental_single_character_key_is_rejected_before_storage(self):
-        with patch.object(credentials, "ask", return_value={"api_key": "1"}), \
-                patch.object(credentials, "protect") as protect, patch("builtins.print"):
-            with self.assertRaisesRegex(ValueError, "过短"):
-                credentials.configure(self.root)
-            protect.assert_not_called()
-        self.assertFalse((self.root / ".local/doubao.dpapi").exists())
-
-    def test_header_only_http_failure_is_diagnostic_and_redacts_secret(self):
-        failure = error.HTTPError(asr.ENDPOINT, 400, "Bad Request", {
-            "X-Api-Status-Code": "45000000", "X-Api-Message": "invalid test-secret-value"}, io.BytesIO(b""))
-        with patch.object(asr.request, "urlopen", side_effect=failure):
-            with self.assertRaisesRegex(asr.ASRError, "45000000"):
-                asr.recognize(self.wav, {"api_key": "test-secret-value"}, self.root / "error.json")
-        self.assertNotIn("test-secret-value", (self.root / "error.json").read_text(encoding="utf-8"))
 
     def test_timed_out_compile_retries_the_same_frozen_manifest(self):
         task = self.recognize_run(self.task("compile"))

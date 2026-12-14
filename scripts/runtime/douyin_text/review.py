@@ -15,7 +15,7 @@ import subprocess
 import time
 import uuid
 
-from . import acquisition, focus, media, workflow
+from . import acquisition, focus, listen, media, workflow
 from .common import ROOT, digest, inside, read_json, relative, write_json
 
 
@@ -46,7 +46,7 @@ def source_file(job: dict, root: Path, *, cached_only: bool = False) -> Path:
     # Older tasks may contain an expired media URL. Refresh metadata within the
     # same bounded acquisition path; never resubmit speech to prepare pictures.
     jobs = media.acquire_batch([job['source']], {}, root / '.scratch/review-source', root,
-                                version='review-source', audio=True)
+                                version='review-source', audio=False, source_only=True)
     if not jobs:
         raise RuntimeError('校对素材获取失败：' + str(jobs.failures))
     path = media.local_source(job, root)
@@ -193,6 +193,23 @@ def frames(path: Path, result: dict, folder: Path, root: Path, *, start: float,
             "frames": [available[index] for index in selected]}
 
 
+def original_audio(job, result, root, start, end):
+    path = source_file(job, root, cached_only=True)
+    checksum = digest(path)
+    if checksum != result.get('source_media_sha256'):
+        raise ValueError('原片已变化，无法按同源音轨核对。')
+    info = listen.inspect(path)
+    offset = info['audio_offset']
+    duration = info['audio_duration'] or result['duration']
+    left = max(0., start - offset)
+    right = min(duration, end - offset) if end is not None else duration
+    if left >= right:
+        raise ValueError('指定范围没有可复用的音轨')
+    return [{'file': relative(root, path) if path.is_relative_to(root) else str(path),
+             'sha256': checksum, 'original': True, 'source_offset_seconds': offset,
+             'listen_from_seconds': left, 'listen_until_seconds': right, 'listened': False}]
+
+
 def audio_files(item: dict, root: Path, start: float, end: float | None) -> list[dict]:
     version = inside(root, item["result"]).parent.name
     folder = inside(root, Path(".cache") / item["id"] / version / "audio")
@@ -279,11 +296,18 @@ def prepare(task_id: str, root: Path = ROOT, *, images: bool = False, audio: boo
                 entry["gaps"].append({"capability": "images", "error": acquisition.clean_failure({"message": str(exc)})["message"]})
         if audio:
             try:
-                entry["audio"] = audio_files(item, root, start, end)
+                if result.get('engine') == 'host':
+                    if item['id'] not in jobs:
+                        raise ValueError('缺少原片记录，无法复听。')
+                    entry['audio'] = original_audio(jobs[item['id']], result, root, start, end)
+                    entry['source_binding'] = 'verified'
+                else:
+                    entry['audio'] = audio_files(item, root, start, end)
                 entry["mode"] += "_and_audio"
                 if plan:
                     for part in entry['audio']:
-                        part['sha256'] = digest(inside(root, part['file']))
+                        if 'sha256' not in part:
+                            part['sha256'] = digest(inside(root, part['file']))
                     entry['target_audio'] = focus.audio_windows(entry['audio'], plan, folder / str(number), root)
                     if entry['target_audio']['omitted']:
                         entry['gaps'].append({'capability': 'clips', 'error': '部分时段需使用完整音轨核查。'})
@@ -297,6 +321,52 @@ def prepare(task_id: str, root: Path = ROOT, *, images: bool = False, audio: boo
     report['preparation_seconds'] = round(time.monotonic() - preparation_started, 3)
     write_json(report_path, report)
     return report
+
+
+def _direct_source(value, root, cached_only):
+    if not value.startswith('http'):
+        return Path(value), False
+    if media.has_profile(value):
+        raise ValueError('作者主页需先确定范围。')
+    try:
+        job = {'id': 'douyin-' + acquisition.video_id(value)}
+    except ValueError:
+        if cached_only:
+            raise ValueError('仅用缓存时请给出完整视频地址或本地文件。') from None
+    else:
+        path = media.local_source(job, root)
+        if path:
+            return inside(root / '.cache' / job['id'] / 'source', path), True
+        if cached_only:
+            raise ValueError('未找到已核对的原视频缓存，未联网。')
+    jobs = media.acquire_batch([value], {}, root / '.scratch/direct', root,
+                               version='direct', audio=False, source_only=True)
+    if jobs.failures:
+        raise acquisition.AcquisitionError(jobs.failures)
+    if len(jobs) != 1:
+        raise ValueError('请提供单条视频。')
+    job = jobs[0]
+    path = media.local_source(job, root)
+    if path is None:
+        raise RuntimeError('没有取得完整的原视频。')
+    return inside(root / '.cache' / job['id'] / 'source', path), False
+
+
+def direct(video: str, root: Path, *, cached_only: bool) -> dict:
+    values = media.inputs([video], allow_list=False)
+    if len(values) != 1:
+        raise ValueError('直读仅接受一条视频，批量任务请明确范围。')
+    path, cached = _direct_source(values[0], root, cached_only)
+    info = probe(path)
+    streams = info.get('streams', [])
+    if not media.has_video(streams):
+        raise ValueError('素材没有视频画面，纯音频请按音频任务处理。')
+    return {'status': 'video_ready', 'file': str(path), 'cached': cached,
+            'has_audio': any(s.get('codec_type') == 'audio' for s in streams),
+            'duration': info.get('format', {}).get('duration'),
+            'audio_duration': next((s.get('duration') for s in streams if s.get('codec_type') == 'audio'), None),
+            'audio_extracted': False,
+            'cloud_asr_called': False, 'transcribed': False}
 
 
 def inspect_source(values: list[str], root: Path = ROOT, *, anonymous_only: bool = False,

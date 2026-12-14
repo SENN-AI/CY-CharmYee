@@ -235,7 +235,8 @@ def export(task_id: str, root: Path = ROOT, *, reviewed: bool = False, max_chars
         raise ValueError("尚无完整转写结果")
     content.originals(task, root)
     states = {row["id"]: row for row in content.inspect_content(task, "review", root)} if reviewed else {}
-    folder = root / "outputs" / "deliveries" / task_id
+    from .workspace import result_folder
+    folder = result_folder(root, task_id, '字幕文件')
     label = "校对版" if reviewed else "机器原文"
     items, skipped, files = [], [], []
     for number, item in zip(content.numbers(task, root), task["results"]):

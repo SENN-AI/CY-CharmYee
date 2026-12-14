@@ -246,7 +246,9 @@ def deliver(task_id: str, kind: str = "review", root: Path = ROOT) -> dict:
     data = b"\xef\xbb\xbf" + text.encode("utf-8")
     checksum = __import__("hashlib").sha256(data).hexdigest()
     label = {"review": "校对逐字稿", "spoken": "口播稿", "raw": "机器原文"}[kind]
-    file = root / "outputs" / "deliveries" / task_id / f"{label}-{checksum[:10]}.txt"
+    from .workspace import result_folder
+    folder = result_folder(root, task_id, '创作文案' if kind == 'spoken' else '转写文稿')
+    file = folder / f"{label}-{checksum[:10]}.txt"
     immutable(file, data)
     if task.get('delivery'):
         task.setdefault('delivery_history', []).append(copy.deepcopy(task['delivery']))

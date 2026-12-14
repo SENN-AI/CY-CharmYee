@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import io
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
-from support import WorkspaceCase, read_json, write_json
-from douyin_text import asr, cli, content, lexicon, local_asr, numbers, suspects, workflow
+from support import WorkspaceCase, read_json
+from douyin_text import cli, content, lexicon, numbers, suspects, workflow
 from douyin_text.common import digest
 
 
@@ -253,24 +253,10 @@ class SuspectTests(WorkspaceCase):
         self.assertEqual(2, done['suspects']['ready'])
         self.assertIn('有 2 处疑点', done['tell_user'])
 
-    def test_local_run_automatically_generates_hints_without_extra_asr(self):
-        write_json(self.root / 'config.json', {**read_json(self.root / 'config.json'), 'asr_engine': 'local',
-                                               'chunk_seconds': 300, 'number_conversion': True})
-        raw = '十五天。'
-        result = {**local_asr.specification(), 'text': raw,
-                  'segments': [{'start': 0, 'end': 2, 'text': raw, 'raw_text': raw}],
-                  'hotwords': None, 'engine': local_asr.ENGINE, 'sherpa_onnx_version': '2.0.1', 'threads': 3,
-                  'worker_pid': 123, 'elapsed_seconds': .01, 'recognizer_threads': 3}
-        worker = Mock(recognize=Mock(return_value=result))
-        with patch.object(local_asr, 'waiting_for_model', return_value=None), \
-             patch.object(local_asr, 'Worker', return_value=worker), \
-             patch.object(asr, 'recognize', side_effect=AssertionError('不应调用豆包')):
-            done = workflow.run(self.task()['id'], self.root)
-        self.assertEqual('awaiting_review', done['status'], done.get('failures'))
-        self.assertEqual(1, worker.recognize.call_count)
-        self.assertEqual(1, done['suspects']['counts']['number'])
-        self.assertEqual(1, done['tell_user'].count('有 1 处疑点'))
-        self.assertTrue(self.path(done['results'][0]['suspects']['json']).is_file())
+    def test_host_result_has_hints_after_registration(self):
+        task = self.recognize_run(self.task(), segments=[{'start': 0, 'end': 2, 'text': '十五天。'}])
+        self.assertEqual('awaiting_review', task['status'])
+        self.assertTrue(self.path(task['results'][0]['suspects']['json']).is_file())
 
     def test_cli_dispatch_and_all_counts_in_tell_user(self):
         for command, name in [('suspects', 'recalculate_suspects'), ('show', 'show')]:
