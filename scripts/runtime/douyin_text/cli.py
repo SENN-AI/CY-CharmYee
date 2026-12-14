@@ -1,15 +1,13 @@
 from __future__ import annotations
 
 import argparse
-import importlib
 import importlib.util
-import os
 import shutil
 import sys
 from pathlib import Path
 
-from . import asr, credentials, media, vault, workflow, content, setup, review
-from . import creator_cli, onboarding, work, continuation, personal_vault_cli, subtitles, models, background, lexicon
+from . import media, vault, workflow, content, setup, review
+from . import creator_cli, onboarding, work, continuation, personal_vault_cli, subtitles, lexicon
 from . import quick, messages, selftest, search, decisions, proof, astra
 from .common import ROOT, RESOURCE_ROOT, SKILL_ROOT, config
 
@@ -18,39 +16,27 @@ def doctor() -> dict:
     checks = {name: bool(shutil.which(name)) for name in ("ffmpeg", "ffprobe")}
     checks["playwright"] = importlib.util.find_spec("playwright") is not None
     checks["yt_dlp"] = importlib.util.find_spec("yt_dlp") is not None
-    try:
-        importlib.import_module('sherpa_onnx')
-        checks['sherpa_onnx'] = True
-    except (ImportError, OSError):
-        checks['sherpa_onnx'] = False
     checks["chromium"] = bool(list((ROOT / ".local/browsers").glob("chromium-*/chrome-win*/chrome.exe")))
-    local_models = models.status(cache=False)
-    present = bool(os.environ.get("DOUBAO_ASR_API_KEY") or
-                   (os.environ.get("DOUBAO_ASR_APP_ID") and os.environ.get("DOUBAO_ASR_ACCESS_KEY")) or
-                   (ROOT / ".local/doubao.dpapi").is_file())
     cfg = config()
     from export_sync import inspect
     installation = inspect(ROOT, SKILL_ROOT)
-    local = cfg["asr_engine"] == "local"
     assistant = Path(cfg["assistant_root"]) if cfg.get("assistant_root") else None
     return {"status": "environment_ready" if all(checks.values()) else "environment_incomplete",
             "agent": astra.profile(), "workspace": str(ROOT), "resource_root": str(RESOURCE_ROOT), "checks": checks,
-            "local_models": local_models, "installation": installation, "asr_engine": cfg["asr_engine"],
-            "doubao_credentials_present": present, "doubao_api_status": "not_checked_by_doctor",
+            "installation": installation, "transcription": "current_host",
             "login_status": "not_checked_by_doctor", "vault_root": cfg.get("vault_root"),
             "native_vault_entry_present": bool(assistant and (assistant / "scripts/vault.py").is_file()),
             "entrypoint": str(SKILL_ROOT / "scripts/invoke.ps1"), "runtime_python": sys.executable,
-            "execution_route": {"mode": "bundled_local_engine", "asr_provider": "local" if local else "doubao_voice_api",
-                                "asr_endpoint": None if local else asr.ENDPOINT,
-                                "asr_module": str(Path(asr.__file__).resolve().with_name("local_asr.py") if local
-                                                  else Path(asr.__file__).resolve()),
+            "execution_route": {"mode": "bundled_local_engine",
+                                "single_video": "listen", "asr_provider": "current_host",
+                                "external_speech_service": False,
                                 "browser_role": "douyin_login_and_media_acquisition_only",
                                 "acquisition": "anonymous_browser_then_public_share_then_existing_profile",
                                 "acquisition_headless": True, "computer_use_required": False,
                                 "review_capabilities": "reported_from_current_agent_tools_not_agent_name",
                                 "web_transcription_fallback": False},
             "onboarding": onboarding.status(ROOT),
-            "next": "凭据与登录需要时在本机配置；真实识别状态须看任务回执"}
+            "next": "用 listen 交给当前宿主，只有收到并听到声音才可转写"}
 
 
 def parser() -> argparse.ArgumentParser:
@@ -62,7 +48,6 @@ def parser() -> argparse.ArgumentParser:
     work.add_parser(sub)
     continuation.add_parser(sub)
     personal_vault_cli.add_parser(sub)
-    models.add_parser(sub)
     lexicon.add_parser(sub)
     decide = sub.add_parser('decide', help='记录决定、复盘及查找相关资料')
     decision_commands = decide.add_subparsers(dest='decide_command', required=True)
@@ -80,16 +65,24 @@ def parser() -> argparse.ArgumentParser:
     find.add_argument('--kind', choices=tuple(search.KINDS), help='只搜索指定类型')
     find.add_argument('--rebuild', action='store_true', help='从当前文件重建本地搜索缓存')
     sub.add_parser("doctor")
+    sub.add_parser('workspace', help='刷新中文工作区清单，保留手工编辑过的页面')
     welcome = sub.add_parser('welcome', help='显示功能与首次使用引导，不调用语音识别')
+    welcome.add_argument('--full', action='store_true', help='展开全部功能、例子和交付物')
     welcome.add_argument('--lang', choices=('zh', 'en'), default='zh')
     welcome.add_argument('--acknowledge', action='store_true', help='仅在 Agent 已在聊天展示介绍后记录；不代表用户已理解')
-    configure = sub.add_parser("configure", help="在本机安全填写豆包语音凭据")
-    configure.add_argument("--legacy", action="store_true", help="旧控制台 APP ID + Access Token")
-    sub.add_parser("login", help="打开项目专用抖音登录浏览器")
+    sub.add_parser("login", help="用户明确要求后登录抖音")
+    attach = sub.add_parser('attach', help='给已听完的普通或博主任务登记宿主转写稿')
+    attach.add_argument('task')
+    attach.add_argument('--item', required=True)
+    attach.add_argument('--file', type=Path, required=True)
     check = sub.add_parser('selftest', help='用本机样本分别探测 4 种获取方式，不调用识别')
     sample = check.add_mutually_exclusive_group()
     sample.add_argument('--sample', action='append', default=[], help='添加自己的公开作品链接，最多保存 2 条')
     sample.add_argument('--clear-samples', action='store_true', help='清空本机自检样本，本次不探测')
+    sub.add_parser('listen', help='按时间窗把音视频原声交给当前 Agent')
+    direct = sub.add_parser('direct', help='只取一条原视频交给当前 Agent 直接听看，不拆音轨或调用识别服务')
+    direct.add_argument('video')
+    direct.add_argument('--cached-only', action='store_true', help='只用本地文件或已经核对的原视频缓存')
     inspect = sub.add_parser("inspect-source", help="只检查单条视频链接或本地素材获取，不调用语音识别")
     inspect.add_argument("inputs", nargs="+")
     inspect.add_argument("--anonymous-only", action="store_true", help="不使用已保存的账号或浏览器状态")
@@ -123,7 +116,6 @@ def parser() -> argparse.ArgumentParser:
     confirm.add_argument("--retranscribe", action="store_true", help="用户明确要求重新识别，另存新版本")
     run = sub.add_parser("run")
     run.add_argument("task")
-    run.add_argument("--retry-evidence", default="", help="用户明确重试失败/未知请求的原话")
     run.add_argument('--anonymous-only', action='store_true', help='获取素材时不使用已保存的账号或浏览器状态')
     run.add_argument('--saved-scope', action='store_true', help='只处理 jobs.json 已保存的作品，不重新发现输入或主页')
     offline = sub.add_parser('reanalyze', help='基于普通任务的已有文稿建立独立离线分析')
@@ -136,8 +128,6 @@ def parser() -> argparse.ArgumentParser:
     sub.add_parser('suspects', help='按当前词库和记忆重算所有结果的疑点，不改原稿').add_argument('task')
     for name in ("show", "preview"):
         sub.add_parser(name).add_argument("task")
-    for name, help_text in [('status', '查看本地识别进度与后台进程状态'), ('cancel', '取消本任务后台识别并保留成功分片')]:
-        sub.add_parser(name, help=help_text).add_argument('task')
     srt = sub.add_parser("export-srt", help="用已存的识别分句时间导出字幕，不调用识别")
     srt.add_argument("task")
     srt.add_argument("--reviewed", action="store_true", help="改用已登记的校对稿文字，沿用识别分句时间")
@@ -194,8 +184,9 @@ def main(argv: list[str] | None = None) -> int:
             result = proof.dispatch(args)
         elif args.command == 'crosscheck':
             result = astra.crosscheck(args.task, args.file)
-        elif args.command == 'models':
-            result = models.dispatch(args)
+        elif args.command == 'attach':
+            from .host_transcript import attach
+            result = attach(args.task, args.item, args.file, ROOT)
         elif args.command == 'lexicon':
             result = lexicon.dispatch(args)
         elif args.command == 'kb':
@@ -212,19 +203,19 @@ def main(argv: list[str] | None = None) -> int:
             result = work.dispatch(args)
         elif args.command == 'creator':
             result = creator_cli.dispatch(args)
+        elif args.command == 'workspace':
+            from .workspace import initialize
+            result = {'status': 'ready', **initialize(ROOT)}
         elif args.command == "doctor":
             result = doctor()
         elif args.command == 'welcome':
-            result = onboarding.acknowledge(language=args.lang) if args.acknowledge else onboarding.welcome(doctor(), language=args.lang)
-        elif args.command == "configure":
-            if onboarding.status(ROOT)['due']:
-                print(onboarding.welcome(doctor())['message'])
-            credentials.configure(legacy=args.legacy)
-            return 0
+            result = onboarding.acknowledge(language=args.lang) if args.acknowledge else onboarding.welcome(doctor(), language=args.lang, full=args.full)
         elif args.command == "login":
             return media.douyin_browser.login(ROOT / ".local" / "douyin-profile")
         elif args.command == 'selftest':
             result = selftest.run(args.sample, clear=args.clear_samples, root=ROOT)
+        elif args.command == 'direct':
+            result = review.direct(args.video, ROOT, cached_only=args.cached_only)
         elif args.command == "inspect-source":
             result = review.inspect_source(args.inputs, anonymous_only=args.anonymous_only, download_audio=args.download_audio)
         elif args.command == "prepare-review":
@@ -258,7 +249,7 @@ def main(argv: list[str] | None = None) -> int:
                                       instruction=args.instruction, category=args.category,
                                       retranscribe=args.retranscribe)
         elif args.command == "run":
-            result = workflow.run(args.task, retry_evidence=args.retry_evidence, anonymous_only=args.anonymous_only,
+            result = workflow.run(args.task, anonymous_only=args.anonymous_only,
                                   saved_scope=args.saved_scope)
         elif args.command == 'reanalyze':
             result = workflow.reanalyze(args.task, args.instruction)
@@ -270,10 +261,6 @@ def main(argv: list[str] | None = None) -> int:
             result = workflow.show(args.task)
         elif args.command == 'suspects':
             result = workflow.recalculate_suspects(args.task)
-        elif args.command in {'status', 'cancel'}:
-            result = getattr(background, args.command)(args.task)
-        elif args.command == "preview":
-            result = {"sources": vault.publication_plan(workflow.load(args.task))}
         elif args.command == "export-srt":
             if args.reviewed or args.max_chars is not None or args.strip_end_punct:
                 result = subtitles.export(args.task, reviewed=args.reviewed, max_chars=args.max_chars,
@@ -288,6 +275,17 @@ def main(argv: list[str] | None = None) -> int:
             pages = [{"file": file, "target": target, "expected_sha256": checksum if checksum != "-" else None}
                      for file, target, checksum in zip(args.page, args.target, args.expected_sha256)]
             result = (vault.stage(args.task, pages=pages) if args.stage_only else vault.publish(args.task, pages=pages))
+        if args.command in {'attach', 'plan', 'plan-text', 'confirm', 'run', 'prepare', 'quick', 'finish', 'deliver',
+                            'finish-analysis', 'reanalyze', 'publish', 'record-publication'} or command in {
+                                'creator export', 'creator plan', 'kb enable'}:
+            from .workspace import MARKER, refresh
+            if (ROOT / MARKER).is_file():
+                try:
+                    view = refresh(ROOT)
+                    if view['preserved'] or view['skipped']:
+                        result['workspace_index'] = view
+                except (OSError, ValueError) as exc:
+                    result['workspace_index_error'] = str(exc)
         # Recorded file paths are workspace-relative; name the workspace so they can be opened.
         notice = '' if getattr(args, 'cached_only', False) else None
         messages.emit_json(result, command=command, update_notice=notice, root=ROOT)

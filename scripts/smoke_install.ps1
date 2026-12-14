@@ -9,11 +9,22 @@ $sandbox = if ($SandboxDirectory) { [IO.Path]::GetFullPath($SandboxDirectory) } 
 $state = Join-Path $sandbox 'state'
 $data = Join-Path $sandbox 'data with spaces'
 $skills = Join-Path $sandbox 'skills'
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $source 'scripts\install.ps1') -Agent shared -SkillsRoot $skills -StateDirectory $state -NoApiWindow
+if ($LASTEXITCODE -ne 2) { throw 'Missing workspace choice did not stop installation.' }
+$choice = Get-Content -LiteralPath (Join-Path $state 'install-result.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+if ($choice.status -ne 'needs_workspace_drive' -or -not $choice.choices.Count -or
+    ($choice.choices | Where-Object { $_.drive -notin @('D','E','F') }) -or
+    (Test-Path -LiteralPath $skills) -or (Test-Path -LiteralPath (Join-Path $state 'settings.json'))) {
+    throw 'The installer must ask before installing or registering.'
+}
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $source 'scripts\install.ps1') -Agent shared -SkillsRoot $skills -StateDirectory $state -DataDirectory $data -PythonExecutable $PythonExecutable -NoApiWindow
 if ($LASTEXITCODE -ne 0) { throw 'Full installation failed; isolated evidence remains at ' + $sandbox }
 $result = Get-Content -LiteralPath (Join-Path $state 'install-result.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-if ($result.status -ne 'awaiting_api' -or -not $result.local_entry_verified -or $result.live_asr_requests -ne 0) {
+if ($result.status -ne 'installed' -or -not $result.local_entry_verified -or $result.live_asr_requests -ne 0) {
     throw 'Installation did not reach the expected local-ready / no-API state.'
+}
+foreach ($file in @('开始使用.md','知识库入口.md','我的素材\视频','我的素材\音频','我的素材\文稿','我的成果\博主研究','我的成果\内容分析','我的成果\创作文案','我的成果\字幕文件','我的任务\已完成\清单.md')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $result.workspace $file))) { throw "Missing workspace entry $file" }
 }
 $env:CY_STATE_DIR = $state
 $entry = $result.entrypoint
@@ -33,6 +44,7 @@ $readyText = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $entry ru
 if ($LASTEXITCODE -ne 0) { throw 'Text import failed.' }
 $ready = ($readyText -join "`n") | ConvertFrom-Json
 if ($ready.status -ne 'awaiting_review') { throw 'Text import did not reach review.' }
+if (-not [IO.File]::ReadAllText((Join-Path $result.workspace '我的任务\进行中\清单.md')).Contains($task.id)) { throw 'Missing active task' }
 $review = Join-Path $result.workspace ('runs\' + $task.id + '\review.txt')
 [IO.File]::WriteAllText($review, 'A short local transcript. Keep this source unchanged.', [Text.UTF8Encoding]::new($false))
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $entry register-review $task.id --file $review | Out-Null
@@ -41,6 +53,11 @@ $deliveredText = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $entr
 if ($LASTEXITCODE -ne 0) { throw 'Text delivery failed.' }
 $delivered = ($deliveredText -join "`n") | ConvertFrom-Json
 if ($delivered.status -ne 'completed') { throw 'Text delivery did not complete.' }
+if (-not $delivered.delivery.file.StartsWith('我的成果/转写文稿/') -or
+    -not [IO.File]::ReadAllText((Join-Path $result.workspace '我的任务\已完成\清单.md')).Contains($task.id) -or
+    [IO.File]::ReadAllText((Join-Path $result.workspace '我的任务\进行中\清单.md')).Contains($task.id)) {
+    throw 'Delivery did not move from the active list to the completed list.'
+}
 $output = Join-Path $delivered.workspace $delivered.delivery.file
 if (-not (Test-Path -LiteralPath $output)) { throw 'Delivery file is missing.' }
 if (Get-ChildItem -LiteralPath $sandbox -Filter '*.dpapi' -File -Recurse) { throw 'Unexpected credentials were created.' }
@@ -50,6 +67,23 @@ if ($LASTEXITCODE -ne 0) { throw 'Child discovery failed.' }
 $info = ($infoText -join "`n") | ConvertFrom-Json
 if (-not (Test-Path -LiteralPath $info.references.suite)) { throw 'Child guide is not accessible.' }
 $sampleHash = (Get-FileHash -LiteralPath $sample).Hash
+$clip = Join-Path $sandbox 'direct sample.mp4'
+& ffmpeg -nostdin -v error -f lavfi -i color=c=blue:s=80x60:d=1 -f lavfi -i sine=duration=0.5 -c:v mpeg4 $clip
+if ($LASTEXITCODE -ne 0) { throw 'Video fixture creation failed.' }
+$directText = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $child direct $clip --cached-only
+if ($LASTEXITCODE -ne 0) { throw 'Direct video check failed.' }
+$direct = ($directText -join "`n") | ConvertFrom-Json
+if ($direct.status -ne 'video_ready' -or $direct.file -ne $clip -or -not $direct.has_audio -or
+    $direct.audio_extracted -or $direct.transcribed -or $direct.cloud_asr_called) {
+    throw 'Video should be available for the host without speech processing.'
+}
+$listenText = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $entry listen $clip --emit
+if ($LASTEXITCODE -ne 0) { throw 'Native audio transport failed.' }
+$heard = ($listenText -join "`n") | ConvertFrom-Json
+if ($heard.status -ne 'audio_ready' -or $heard.transcribed -or $heard.audio.mimeType -ne 'audio/mpeg' -or
+    [Convert]::FromBase64String($heard.audio.data).Length -lt 500 -or $heard.end -le 0) {
+    throw 'Host audio packet incomplete.'
+}
 $preparedText = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $child prepare --astra --text $sample --no-save
 if ($LASTEXITCODE -ne 0) { throw 'Preparation through cy-transcribe failed.' }
 $prepared = ($preparedText -join "`n") | ConvertFrom-Json
@@ -83,4 +117,4 @@ if (-not $finish.review_completed -or $finish.summary[0].changes -ne 1 -or $fini
     [IO.File]::ReadAllText($proofOutput).TrimEnd() -ne ('1.' + $before.TrimEnd('.') + '!')) {
     throw 'Proof receipt or delivered text mismatch.'
 }
-[ordered]@{status='passed';sandbox=$sandbox;local_entry_verified=$true;text_delivery_verified=$true;live_asr_requests=0;output=$output;proof_delivery=$proofOutput;checks=$finish.checks.file} | ConvertTo-Json
+[ordered]@{status='passed';sandbox=$sandbox;local_entry_verified=$true;text_delivery_verified=$true;direct_video_verified=$true;audio_packet_verified=$true;live_asr_requests=0;output=$output;proof_delivery=$proofOutput;checks=$finish.checks.file} | ConvertTo-Json

@@ -3,12 +3,14 @@ from __future__ import annotations
 import re
 import copy
 import time
+import hashlib
+import json
 import uuid
 from datetime import date
 from pathlib import Path
 
-from . import acquisition, asr, credentials, media, local_asr, background, processes, numbers, lexicon, suspects, hotwords
-from .common import ROOT, ArtifactBusyError, artifact_lock, config, digest, inside, now, read_json, relative, write_json
+from . import acquisition, media, background, processes, numbers, lexicon, suspects
+from .common import ROOT, ArtifactBusyError, config, digest, inside, now, read_json, relative, write_json
 
 PURPOSES = {"transcribe": "只转写", "analyze": "总结／分析", "ingest": "原文留底与校对稿入库", "compile": "入库并编译", "rewrite": "口播改写"}
 LEGACY_ASR_PROFILE = '0426d7a84e24'
@@ -142,7 +144,7 @@ def plan(values: list[str], root: Path = ROOT) -> dict:
     if not normalized:
         raise ValueError("输入为空")
     task = {"id": "dy-" + uuid.uuid4().hex[:16], "created": now(), "status": "needs_intent",
-            "inputs": normalized, "purpose": None, "results": [], "failures": [], "asr_pending": True,
+            "inputs": normalized, "purpose": None, "results": [], "failures": [], "asr_engine": "host", "asr_profile": "host-v1",
             "question": "本次要做什么？只转写、总结／分析、原稿入库，还是入库并编译？",
             "choices": PURPOSES}
     task['input_fingerprints'] = {value: digest(Path(value)) for value in normalized
@@ -186,20 +188,21 @@ def confirm(task_id: str, purpose: str, evidence: str, *, scope: dict | None = N
     return task
 
 
+LEGACY_LOCAL = 'sherpa-onnx-qwen3-asr'
+
+
+def legacy_profile(metadata):
+    basis = {key: metadata[key] for key in ('model', 'model_sha256', 'vad_sha256', 'parameters')}
+    return 'local-' + hashlib.sha256(json.dumps(basis, sort_keys=True).encode()).hexdigest()[:12]
+
+
 def render_markdown(result: dict) -> str:
     job = result["source"]
-    lines = ["# " + job["title"], "", "- 类型：机器语音识别原稿（未经人工校对）",
+    lines = ["# " + job["title"], "", "- 类型：转写初稿（尚未校对）",
              "- 来源：" + job["source"], "- 作者：" + job.get("author", "未指定"),
-             "- 转写时间：" + result["created"], "- 服务：豆包录音文件识别极速版",
-             "- 处理：保留口头语和重复表达；开启标点；关闭语义顺滑和数字规整"]
-    if result['engine'] == local_asr.ENGINE:
-        lines[-2:] = ['- 服务：本地 Qwen3-ASR（sherpa-onnx，CPU）',
-                      '- 处理：Silero VAD 断句；每段不超过 15 秒；保留模型原始文本']
-        if 'display' in result:
-            display = result['display']
-            lines[-1] += ('；数字转换：' + ('开启' if display['number_conversion'] else '关闭') +
-                          '；中英文与数字间距：' + ('开启' if display['cjk_spacing'] else '关闭') +
-                          '；模型原文保存在 result.json。')
+             "- 转写时间：" + result["created"], "- 方式：" + result['engine']]
+    if 'raw_text' in result:
+        lines.append("- 模型原文保存在 result.json，正文使用展示文字。")
     if job.get("published"):
         lines.append("- 视频发布时间：" + job["published"])
     return "\n".join(lines) + "\n\n## 逐字稿\n\n" + result["text"] + "\n"
@@ -211,18 +214,6 @@ def engine_for(task: dict) -> str:
 
 def profile_for(task: dict) -> str:
     return task.get('asr_profile') or LEGACY_ASR_PROFILE
-
-
-def pin_asr(task: dict, root: Path) -> None:
-    # Absence of the marker means a historical task, never a new default selection.
-    if not task.get('asr_pending'):
-        return
-    engine = config(root)['asr_engine']
-    if engine not in {'doubao', 'local'}:
-        raise ValueError('asr_engine 只能设为 doubao 或 local。')
-    task.update(asr_engine=engine, asr_profile=(local_asr.specification()['asr_profile']
-                                               if engine == 'local' else LEGACY_ASR_PROFILE))
-    task.pop('asr_pending', None)
 
 
 def version_for(task: dict) -> str:
@@ -270,7 +261,7 @@ def write_result(result: dict, output: Path, root: Path, *, status='transcribed'
     write_json(output / 'result.json', result)
     notice = lexicon.display_notice(result)
     hints = {}
-    if result.get('engine') == local_asr.ENGINE:
+    if result.get('engine') == LEGACY_LOCAL:
         hints = suspects.generate(output / 'result.json', result['source'], suspects.Vocabulary(root), root)
         notice = (notice or '') + hints['tell_user']
     return {**({'tell_user': notice} if notice else {}), **({'suspects': hints} if hints else {}),
@@ -282,7 +273,7 @@ def redisplay(task_id: str, root: Path = ROOT, *, number_conversion=None, cjk_sp
     from . import content
     task = load(task_id, root)
     # No lock file, configuration migration or task write for ineligible tasks.
-    if not any(read_json(inside(root, item['result'])).get('engine') == local_asr.ENGINE
+    if not any(read_json(inside(root, item['result'])).get('engine') == LEGACY_LOCAL
                for item in task.get('results', [])) or task.get('input_kind') == 'text':
         return {'status': 'no_local_result', 'id': task_id,
                 'tell_user': '任务里没有可用的本地识别结果，未改动任何文件。'}
@@ -296,9 +287,9 @@ def redisplay(task_id: str, root: Path = ROOT, *, number_conversion=None, cjk_sp
         revision = uuid.uuid4().hex[:12]
         prepared = []
         for item, original in zip(task['results'], originals):
-            if original['engine'] != local_asr.ENGINE:
+            if original['engine'] != LEGACY_LOCAL:
                 continue
-            if original['asr_profile'] != profile_for(task) or local_asr.profile_for(original) != profile_for(task):
+            if original['asr_profile'] != profile_for(task) or legacy_profile(original) != profile_for(task):
                 raise ValueError('本地结果的识别档案不一致，保留现场；未生成展示版本。')
             result = copy.deepcopy(original)
             apply_display(result, options)
@@ -324,20 +315,32 @@ def redisplay(task_id: str, root: Path = ROOT, *, number_conversion=None, cjk_sp
         return task
 
 
-def cached_result(job: dict, task: dict, root: Path) -> dict | None:
+def cached_result(job: dict, task: dict, root: Path, *, fallback=True) -> dict | None:
     output = root / 'outputs' / job['id'] / version_for(task)
     result_path = output / 'result.json'
     if not result_path.is_file():
+        if not fallback:
+            return None
+        if engine_for(task) != 'host':
+            newer = {**task, 'asr_profile': 'host-v1', 'asr_engine': 'host'}
+            return cached_result(job, newer, root, fallback=False)
+        if not task.get('revision'):
+            return cached_result(job, {'asr_profile': LEGACY_ASR_PROFILE}, root, fallback=False)
         return None
     result = read_json(result_path)
     if engine_for(task) == 'local':
         try:
-            valid = (result.get('engine') == local_asr.ENGINE and
-                     result.get('asr_profile') == profile_for(task) == local_asr.profile_for(result))
+            valid = (result.get('engine') == LEGACY_LOCAL and
+                     result.get('asr_profile') == profile_for(task) == legacy_profile(result))
         except (KeyError, TypeError):
             valid = False
     else:
-        valid = result.get('engine') == 'doubao-auc-turbo' and result.get('parameters') == asr.PARAMETERS
+        if engine_for(task) == 'host':
+            valid = result.get('engine') == 'host' and result.get('asr_profile') == profile_for(task)
+        else:
+            valid = result.get('engine') == 'doubao-auc-turbo' and result.get('parameters') == {
+                'model_name': 'bigmodel', 'enable_ddc': False, 'enable_punc': True,
+                'enable_itn': False, 'show_utterances': True}
     if not valid or result.get('source', {}).get('id') != job['id']:
         raise RuntimeError('已有识别缓存的来源或识别参数不一致，保留现场；重新识别须另存版本')
     for suffix in ('md', 'txt'):
@@ -375,114 +378,17 @@ def local_jobs(value: str, saved: list[dict], task: dict, root: Path) -> list[di
         local_media = media.local_source(job, root)
         if local_media:
             job = {**job, 'media': str(local_media)}
-        if cached_result(job, task, root) is not None or media.cached_chunks(
-                root / '.cache' / job['id'] / version_for(task) / 'audio') is not None or local_media:
+        if cached_result(job, task, root) is not None or local_media:
             ready.append(job)
     return ready if len(ready) == len(matches) else []
 
 
-def transcribe(job: dict, task: dict, root: Path = ROOT, *, retry_failed: bool = False,
-               worker=None, progress=None) -> dict:
-    pin_asr(task, root)
-    if engine_for(task) == 'local':
-        cached = cached_result(job, task, root)
-        if cached is not None:
-            return cached
-        waiting = local_asr.waiting_for_model()
-        if waiting:
-            return {'id': job['id'], **waiting}
-        if worker is None:
-            with local_asr.Worker(root / '.cache' / job['id'] / version_for(task) / 'local-asr.log') as owned:
-                return _transcribe(job, task, root, retry_failed=retry_failed, worker=owned, progress=progress)
-    return _transcribe(job, task, root, retry_failed=retry_failed, worker=worker, progress=progress)
-
-
-def _transcribe(job: dict, task: dict, root: Path, *, retry_failed: bool, worker, progress=None) -> dict:
-    version = version_for(task)
-    output = root / "outputs" / job["id"] / version
-    folder = root / ".cache" / job["id"] / version
-    with artifact_lock(folder):
-        cached = cached_result(job, task, root)
-        if cached is not None:
-            return cached
-        cfg = config(root)
-        display = display_options(cfg) if engine_for(task) == 'local' else None
-        chunks = media.extract(job, folder / "audio", cfg["chunk_seconds"])
-        audio_source = folder / 'audio/source.json'
-        binding = read_json(audio_source) if audio_source.is_file() else None
-        if binding and (binding.get('media_id') != job['id'] or
-                        binding.get('chunks_sha256') != [chunk['sha256'] for chunk in chunks]):
-            raise RuntimeError('音轨来源绑定与分片不一致，保留现场；未提交豆包')
-        recognized = []
-        selected = None
-        for index, chunk in enumerate(chunks):
-            chunk_path = folder / f"chunk-{index:05d}.json"
-            prior = read_json(chunk_path) if chunk_path.exists() else {}
-            if prior.get("status") == "succeeded":
-                if prior.get('audio_sha256') != chunk['sha256']:
-                    raise RuntimeError('已成功请求的音轨与当前分片不一致，保留现场；未重复提交')
-                recognized.append(prior["result"])
-                continue
-            if prior and not retry_failed and engine_for(task) != 'local':
-                raise RuntimeError("本媒体有失败或结果未知的请求。请先核对，再明确重试；已成功片段会复用")
-            auth = credentials.load(root) if engine_for(task) != 'local' else None
-            request_id = str(uuid.uuid4())
-            attempt = {"status": "submitting", "request_id": request_id, "created": now(),
-                       "audio_sha256": chunk["sha256"], "audio_duration": chunk['duration']}
-            write_json(chunk_path, attempt)
-            response_path = folder / "responses" / (request_id + ".json")
-            try:
-                if engine_for(task) == 'local':
-                    if selected is None:
-                        if type(cfg['asr_hotwords']) is not bool:
-                            raise ValueError('asr_hotwords 必须是布尔值 true 或 false。')
-                        selected = hotwords.select(job, root, limit=cfg['asr_hotwords_limit']) if cfg['asr_hotwords'] else []
-                    if progress:
-                        progress.current(job, index)
-                    result = worker.recognize(folder / 'audio' / chunk['file'], folder, cfg, profile_for(task), hotwords=selected)
-                else:
-                    result = asr.recognize(folder / "audio" / chunk["file"], auth, response_path,
-                                           timeout=cfg["asr_timeout_seconds"], request_id=request_id)
-            except Exception as exc:
-                attempt["status"] = "outcome_unknown" if isinstance(exc, asr.OutcomeUnknown) else "failed"
-                attempt["error"] = str(exc)
-                write_json(chunk_path, attempt)
-                raise
-            attempt.update(status="succeeded", result=result, completed=now())
-            write_json(chunk_path, attempt)
-            recognized.append(result)
-        text = "\n".join(item["text"] for item in recognized if item["text"])
-        if not text.strip():
-            raise RuntimeError("音频未识别到可用语音，未生成逐字稿；已保存识别结果")
-        segments = [{**segment, "start": segment["start"] + chunk["offset"],
-                     "end": segment["end"] + chunk["offset"]}
-                    for chunk, item in zip(chunks, recognized) for segment in item["segments"]]
-        result = {"created": now(), "source": {key: value for key, value in job.items() if key != "media"},
-                  "engine": "doubao-auc-turbo", "parameters": asr.PARAMETERS, "text": text,
-                  "segments": segments, "duration": sum(chunk["duration"] for chunk in chunks),
-                  "request_ids": [item.get("request_id") for item in recognized]}
-        if engine_for(task) == 'local':
-            result.pop('request_ids')
-            result.update({key: recognized[0][key] for key in ('model', 'model_sha256', 'vad_sha256',
-                'parameters', 'asr_profile', 'sherpa_onnx_version', 'threads')})
-            result['hotwords'] = list({entry['word']: entry for item in recognized
-                                      for entry in (item.get('hotwords') or []) if isinstance(entry, dict)}.values())
-            result['hotword_seconds'] = sum(item.get('hotword_seconds', 0) for item in recognized)
-            result['hotword_reviews'] = []
-            segment_offset = 0
-            for chunk_index, (chunk, item) in enumerate(zip(chunks, recognized), 1):
-                result['hotword_reviews'].extend(hotwords.offset_review(r, segment_offset, chunk['offset'], chunk_index)
-                                                for r in item.get('hotword_reviews', []))
-                segment_offset += len(item['segments'])
-            result.update(engine=local_asr.ENGINE, chunk_execution=[{
-                **{key: item[key] for key in ('threads', 'recognizer_threads', 'worker_pid',
-                                              'elapsed_seconds', 'sherpa_onnx_version')},
-                **{key: item[key] for key in ('recognition_seconds', 'hotword_seconds') if key in item}}
-                for item in recognized])
-            apply_display(result, display)
-        if binding:
-            result['source_media_sha256'] = binding['source_sha256']
-        return write_result(result, output, root)
+def transcribe(job, task, root):
+    prior = cached_result(job, task, root)
+    if prior:
+        return prior
+    from .host_transcript import pending
+    return pending(job, media.materialize(job, root), root)
 
 
 def coverage_gaps(task: dict, root: Path = ROOT) -> list[dict]:
@@ -533,30 +439,24 @@ def reanalyze(task_id: str, instruction: str, root: Path = ROOT) -> dict:
     return task
 
 
-def run(task_id: str, root: Path = ROOT, *, retry_evidence: str = "", anonymous_only: bool = False,
+def run(task_id: str, root: Path = ROOT, *, anonymous_only: bool = False,
         saved_scope: bool = False) -> dict:
-    task = load(task_id, root)
-    engine = config(root)['asr_engine'] if task.get('asr_pending') else engine_for(task)
-    options = dict(retry_evidence=retry_evidence, anonymous_only=anonymous_only, saved_scope=saved_scope)
-    if engine != 'local' or task.get('input_kind') == 'text':
-        return suspect_summary(_run(task_id, root, **options), root)
+    options = dict(anonymous_only=anonymous_only, saved_scope=saved_scope)
     try:
         with background.task_lock(task_id, root):
             registered = background.record(task_id, root)
             if registered.get('background') and processes.alive(registered):
-                return background.status(task_id, root)
+                raise ValueError('旧版任务仍在处理，请待其结束后续办。')
             return suspect_summary(_run(task_id, root, **options), root)
-    except ArtifactBusyError:
-        result = background.status(task_id, root)
-        result.setdefault('tell_user', '本任务已经在运行或准备中，未重复启动；可用 status 查看进度。')
-        return result
+    except ArtifactBusyError as exc:
+        raise ValueError('本任务正在处理，未重复启动。') from exc
 
 
-def _run(task_id: str, root: Path = ROOT, *, retry_evidence: str = "", anonymous_only: bool = False,
-         saved_scope: bool = False, _background: bool = False) -> dict:
+def _run(task_id: str, root: Path = ROOT, *, anonymous_only: bool = False,
+         saved_scope: bool = False) -> dict:
     task = load(task_id, root)
     if not task.get("purpose") or not task.get("evidence"):
-        raise ValueError("先询问并确认本次用途；未下载、未调用豆包、未入库")
+        raise ValueError("先询问并确认本次用途；未下载、未入库")
     if task.get('offline'):
         raise ValueError('离线分析使用已有材料；需要补获取或识别时另行建立明确授权的任务')
     gaps = coverage_gaps(task, root)
@@ -567,8 +467,6 @@ def _run(task_id: str, root: Path = ROOT, *, retry_evidence: str = "", anonymous
     if task["status"] in {"publishing", "publication_unknown", "publish_failed", "ready_to_publish"}:
         from .vault import publish
         return publish(task_id, root=root)
-    if retry_evidence:
-        task.setdefault("retry_confirmations", []).append({"evidence": retry_evidence, "at": now()})
     if anonymous_only:
         task['anonymous_only'] = True
     acquisition_stages = {'metadata', 'audio', 'acquisition'}
@@ -576,13 +474,10 @@ def _run(task_id: str, root: Path = ROOT, *, retry_evidence: str = "", anonymous
     for failure in task.get('failures', []):
         if failure.get('stage') in acquisition_stages and failure not in prior_gaps:
             prior_gaps.append(failure)
-    task.update(status="transcribing_in_background" if _background else "running", failures=[], acquisition_gaps=prior_gaps)
+    task.update(status="running", failures=[], acquisition_gaps=prior_gaps, listening=[])
     run_started = time.monotonic()
     task['run_timing'] = {'started': now(), 'events': []}
     save(task, root)
-    local_worker = None
-    local_progress = None
-    model_wait = None
     try:
         if task.get("input_kind") == "text":
             from .content import restore_text_result
@@ -591,14 +486,10 @@ def _run(task_id: str, root: Path = ROOT, *, retry_evidence: str = "", anonymous
             task["status"] = "awaiting_review"
             save(task, root)
             return task
-        pin_asr(task, root)
-        save(task, root)
-        if engine_for(task) == 'local':
-            if not _background:
-                background.register_foreground(task_id, root)
-            task.pop('model_status', None)
-            task.pop('tell_user', None)
-            local_worker = local_asr.Worker(task_path(task_id, root).parent / 'local-asr.log')
+        if task.pop('asr_pending', False):
+            task.update(asr_engine='host', asr_profile='host-v1')
+        task.pop('model_status', None)
+        task.pop('tell_user', None)
         run_dir = task_path(task_id, root).parent
         saved = read_json(run_dir / 'jobs.json') if (run_dir / 'jobs.json').is_file() else []
         if saved_scope and not saved:
@@ -629,7 +520,6 @@ def _run(task_id: str, root: Path = ROOT, *, retry_evidence: str = "", anonymous
         attempted = set()
 
         def recognize_ready(job):
-            nonlocal model_wait
             if job['id'] in attempted:
                 return
             attempted.add(job['id'])
@@ -642,10 +532,9 @@ def _run(task_id: str, root: Path = ROOT, *, retry_evidence: str = "", anonymous
                 if expected and Path(original_input).is_file() and digest(Path(original_input)) != expected:
                     if cached_result(job, task, root) is None:
                         raise ValueError('原本地素材已经变化，缺少旧版有效缓存；保留任务，请指定原素材或新建任务')
-                options = {'worker': local_worker, 'progress': local_progress} if local_worker is not None else {}
-                outcome = transcribe(job, task, root, retry_failed=bool(retry_evidence), **options)
-                if outcome['status'] == 'waiting_model':
-                    model_wait = {key: outcome[key] for key in ('status', 'model_status', 'tell_user')}
+                outcome = transcribe(job, task, root)
+                if outcome['status'] == 'needs_listening':
+                    task['listening'].append({**outcome, 'number': job.get('number', job['input_number'])})
                 else:
                     result_by_id[job['id']] = {**outcome, 'number': job.get('number', job['input_number'])}
                     if outcome.get('tell_user'):
@@ -666,40 +555,17 @@ def _run(task_id: str, root: Path = ROOT, *, retry_evidence: str = "", anonymous
             ready_jobs = [{**job, 'input_number': number, 'input': pending[outcome['input_number'] - 1]}
                           for job in outcome['jobs']]
             jobs.extend(ready_jobs)
-            # A profile can return successful jobs and unresolved identities in
-            # the same outcome. Persist both before paid work or interruption.
-            task['acquisition_gaps'] = [*task['acquisition_gaps'], *[
-                {**failure, 'input_number': number, 'number': number} for failure in outcome.get('failures', [])]]
+            task['acquisition_gaps'].extend({**failure, 'input_number': number, 'number': number}
+                                            for failure in outcome.get('failures', []))
             save(task, root)
-            # Persist identities before submitting anything paid. Resume can
-            # find a completed/unknown receipt even after a process interruption.
             write_json(run_dir / 'jobs.json', jobs)
-            if local_worker is None:
-                for job in ready_jobs:
-                    recognize_ready(job)
 
-        if local_worker is not None:
-            needs_model = bool(pending)
-            for job in jobs:
-                if needs_model:
-                    break
-                try:
-                    needs_model = cached_result(job, task, root) is None
-                except (OSError, ValueError, RuntimeError):
-                    # Invalid caches still follow the existing per-media failure path once the model is ready.
-                    needs_model = True
-            if needs_model:
-                waiting = local_asr.waiting_for_model()
-                if waiting:
-                    task.update(waiting)
-                    task['run_timing']['elapsed_seconds'] = round(time.monotonic() - run_started, 3)
-                    save(task, root)
-                    return task
         if pending:
             try:
                 if any(value.startswith('http') for value in pending):
                     discovered = media.acquire_batch(pending, task['scope'], run_dir, root,
-                        version=version_for(task), anonymous_only=task.get('anonymous_only', False), on_ready=consume)
+                        version=version_for(task), anonymous_only=task.get('anonymous_only', False), on_ready=consume,
+                        audio=False, source_only=True)
                 else:
                     discovered = media.discover(pending, task['scope'], run_dir, root, keep_going=True)
                 jobs.extend({**job, 'input_number': positions[job.get('input_number', 1) - 1]} for job in discovered)
@@ -740,14 +606,6 @@ def _run(task_id: str, root: Path = ROOT, *, retry_evidence: str = "", anonymous
             if not task['failures']:
                 raise ValueError("所选范围没有可处理的视频")
         write_json(task_path(task_id, root).parent / "jobs.json", jobs)
-        if local_worker is not None:
-            local_progress = background.prepare(task, jobs, root)
-            task['failures'].extend(local_progress.data['failures'])
-            attempted.update(failure['id'] for failure in local_progress.data['failures'])
-            local_worker.on_progress = local_progress.phase
-            if not _background and local_progress.data['estimated_seconds'] > local_progress.data['threshold_seconds']:
-                return background.start(task, root, local_progress, dict(retry_evidence=retry_evidence,
-                    anonymous_only=anonymous_only, saved_scope=saved_scope))
         for job in jobs:
             recognize_ready(job)
             if job['id'] in result_by_id:
@@ -757,8 +615,12 @@ def _run(task_id: str, root: Path = ROOT, *, retry_evidence: str = "", anonymous
                     failure['number'] = job['number']
         task['results'] = sorted(result_by_id.values(), key=lambda x: x.get('number', 0))
         task['run_timing']['elapsed_seconds'] = round(time.monotonic() - run_started, 3)
-        if model_wait:
-            task.update(model_wait)
+        if task['listening']:
+            numbers_by_id = {job['id']: job['number'] for job in jobs}
+            for row in task['listening']:
+                row['number'] = numbers_by_id[row['id']]
+            task['listening'].sort(key=lambda row: row['number'])
+            task['status'] = 'needs_listening'
         elif task["failures"]:
             task["status"] = "incomplete" if task['results'] or jobs or any(
                 failure.get('stage') == 'cache' for failure in task['failures']) else 'failed'
@@ -777,11 +639,6 @@ def _run(task_id: str, root: Path = ROOT, *, retry_evidence: str = "", anonymous
             failure["reports"] = [relative(root, path) for path in sorted(
                 task_path(task_id, root).parent.glob("metadata-*.json"))]
         task.update(status="incomplete" if task.get('results') else "failed", failures=[*task['failures'], failure])
-    finally:
-        if local_worker is not None:
-            local_worker.close()
-        if local_progress is not None and task['status'] != 'transcribing_in_background':
-            local_progress.finish()
     save(task, root)
     return task
 
@@ -821,12 +678,17 @@ def export_srt(task_id: str, root: Path = ROOT) -> list[str]:
         return f"{hours:02}:{minutes:02}:{seconds:02},{milliseconds:03}"
 
     paths = []
+    from .workspace import MARKER, result_folder
     for item in task["results"]:
         result_path = inside(root, item["result"])
         result = read_json(result_path)
         if not result["segments"]:
             raise ValueError("已有识别结果没有分句时间，无法生成有效 SRT")
         path = result_path.with_name("transcript.srt")
+        if (root / MARKER).is_file():
+            folder = result_folder(root, task_id, '字幕文件')
+            folder.mkdir(parents=True, exist_ok=True)
+            path = folder / f'原声字幕-{len(paths) + 1:02d}-{digest(result_path)[:10]}.srt'
         text = "\n\n".join(f"{index}\n{stamp(segment['start'])} --> {stamp(segment['end'])}\n{segment['text']}"
                              for index, segment in enumerate(result["segments"], 1)) + "\n"
         if path.exists() and path.read_text(encoding="utf-8") != text:

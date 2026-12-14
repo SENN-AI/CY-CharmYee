@@ -11,7 +11,7 @@ from urllib.parse import quote
 import support  # noqa: F401
 from support import WorkspaceCase
 from test_douyin_browser import video
-from douyin_text import acquisition, asr, cli, douyin_browser as browser, media, review, workflow
+from douyin_text import acquisition, cli, douyin_browser as browser, media, review, workflow
 from douyin_text.common import read_json
 
 URL = "https://www.douyin.com/video/123"
@@ -145,19 +145,15 @@ class AcquisitionTests(WorkspaceCase):
         task = workflow.plan([URL], self.root)
         workflow.confirm(task["id"], "transcribe", "转成逐字稿", root=self.root)
         failure = {"input_url": URL, "reason": "metadata_unavailable"}
-        with patch.object(acquisition, "public_metadata", return_value=([], [failure])), \
-                patch.object(browser, "videos", return_value=([], [failure])), \
-                patch.object(media, 'acquire_batch', side_effect=lambda values, scope, folder, root, **kw:
-                             media.discover(values, scope, folder, root, keep_going=True)), \
-                patch.object(asr, "recognize", side_effect=AssertionError("no ASR on acquisition failure")):
+        with patch.object(acquisition, "public_metadata", return_value=([], [failure])), patch.object(browser, "videos", return_value=([], [failure])), patch.object(media, 'acquire_batch', side_effect=lambda values, scope, folder, root, **kw:
+                             media.discover(values, scope, folder, root, keep_going=True)):
             result = workflow.run(task["id"], self.root)
         self.assertEqual("failed", result["status"])
         self.assertEqual("metadata_unavailable", result["failures"][0]["reason"])
         self.assertTrue(self.path(result["failures"][0]["reports"][0]).is_file())
 
     def test_inspection_never_calls_asr_or_outputs_expiring_media_address(self):
-        with patch.object(media, 'acquire_batch', return_value=media.Discovery([browser.normalize(video())])) as acquire, \
-                patch.object(asr, "recognize", side_effect=AssertionError("no ASR")):
+        with patch.object(media, 'acquire_batch', return_value=media.Discovery([browser.normalize(video())])) as acquire:
             result = review.inspect_source([URL], self.root, anonymous_only=True)
         self.assertEqual("acquired", result["status"])
         self.assertFalse(result["cloud_asr_called"])

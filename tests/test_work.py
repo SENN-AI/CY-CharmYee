@@ -1,7 +1,5 @@
-from pathlib import Path
-from unittest.mock import patch
 
-from support import WorkspaceCase, content, credentials, asr, workflow, read_json, write_json
+from support import WorkspaceCase, content, workflow, write_json
 from douyin_text import work
 
 
@@ -24,23 +22,21 @@ class WorkTests(WorkspaceCase):
         source.write_text('昨天整理了三段素材，花了二十分钟。', encoding='utf-8')
         native = content.plan_text(source, self.root)
         workflow.confirm(native['id'], 'rewrite', '校对这篇稿子，再改成口播', instruction='保留事实', root=self.root)
-        with patch.object(credentials, 'load', side_effect=AssertionError('no credentials needed')), \
-                patch.object(asr, 'recognize', side_effect=AssertionError('no speech call')):
-            native = workflow.run(native['id'], self.root)
-            reviewed = self.register_review(native)
-            combined = self.plan()
-            raw_before = workflow.task_path(native['id'], self.root).read_bytes()
-            for step in ('review', 'write'):
-                work.link(combined['id'], step, native['id'], self.root)
-            review_file = content.checked_content(reviewed, 'review', self.root)[0]['file']
-            work.record(combined['id'], 'review', {'status': 'completed', 'summary': '校对完成', 'coverage': '一篇',
-                        'artifacts': [{'file': review_file, 'role': 'review'}]}, self.root)
-            self.assertEqual(raw_before, workflow.task_path(native['id'], self.root).read_bytes())
-            resumed = work.show(combined['id'], self.root)
-            self.assertIn('write', resumed['ready_steps'])
-            self.assertEqual(review_file, resumed['steps'][1]['source_artifacts'][0]['file'])
-            self.assertEqual(1, work.list_works(self.root, task_id=native['id'])['total'])
-            self.assertEqual(native['id'], resumed['steps'][1]['native_status'][0]['id'])
+        native = workflow.run(native['id'], self.root)
+        reviewed = self.register_review(native)
+        combined = self.plan()
+        raw_before = workflow.task_path(native['id'], self.root).read_bytes()
+        for step in ('review', 'write'):
+            work.link(combined['id'], step, native['id'], self.root)
+        review_file = content.checked_content(reviewed, 'review', self.root)[0]['file']
+        work.record(combined['id'], 'review', {'status': 'completed', 'summary': '校对完成', 'coverage': '一篇',
+                    'artifacts': [{'file': review_file, 'role': 'review'}]}, self.root)
+        self.assertEqual(raw_before, workflow.task_path(native['id'], self.root).read_bytes())
+        resumed = work.show(combined['id'], self.root)
+        self.assertIn('write', resumed['ready_steps'])
+        self.assertEqual(review_file, resumed['steps'][1]['source_artifacts'][0]['file'])
+        self.assertEqual(1, work.list_works(self.root, task_id=native['id'])['total'])
+        self.assertEqual(native['id'], resumed['steps'][1]['native_status'][0]['id'])
 
     def test_missing_dependency_blocks_only_its_dependent_and_completed_files_are_checked(self):
         combined = self.plan()

@@ -119,6 +119,12 @@ def audio_windows(chunks, plan, folder: Path, root: Path):
                 continue
             if b-a > 30 or origin+b <= covered:
                 continue
+            if chunk.get('original'):
+                clips.append({**chunk, 'start': origin+a, 'end': origin+b, 'listen_from_seconds': a,
+                              'listen_until_seconds': b, 'reasons': row['reasons']})
+                if origin+a <= covered+0.001:
+                    covered = max(covered, origin+b)
+                continue
             target = folder / f'clip-{len(clips)+1:03d}.wav'
             target.parent.mkdir(parents=True, exist_ok=True)
             command = [shutil.which('ffmpeg') or 'ffmpeg', '-nostdin', '-loglevel', 'error', '-ss', str(a),

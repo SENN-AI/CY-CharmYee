@@ -21,7 +21,12 @@ def acquire(data):
     ready = []
     for job in jobs:
         try:
-            if data.get('audio'):
+            if data.get('source_only'):
+                if len(jobs) != 1 or failures:
+                    raise ValueError('需要一条可用的单独视频。')
+                with artifact_lock(root / '.cache' / job['id'] / 'source'):
+                    media.materialize(job, root, require_audio=False)
+            elif data.get('audio'):
                 phase = time.monotonic()
                 version_folder = root / '.cache' / job['id'] / data['version']
                 with artifact_lock(version_folder):
@@ -37,7 +42,7 @@ def acquire(data):
                     'download_seconds': round(download_seconds, 3), 'audio_seconds': round(time.monotonic() - phase, 3)}
             ready.append(job)
         except Exception as exc:
-            failures.append({**acquisition.clean_failure({'reason': 'media_busy' if isinstance(exc, ArtifactBusyError) else 'media_unavailable', 'stage': 'audio',
+            failures.append({**acquisition.clean_failure({'reason': 'media_busy' if isinstance(exc, ArtifactBusyError) else 'media_unavailable', 'stage': 'video' if data.get('source_only') else 'audio',
                 'message': str(exc)}), 'id': job['id'], 'error': str(exc), 'number': job.get('number', 1)})
     return {'jobs': ready, 'failures': failures, 'cloud_asr_called': False}
 

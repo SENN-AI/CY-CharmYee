@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import support  # noqa: F401  # must precede douyin_text: sets the runtime path and a guarded default workspace
-from douyin_text import asr, content, setup, workflow
+from douyin_text import content, setup, workflow
 from douyin_text.common import read_json, write_json
 from support import WorkspaceCase
 
@@ -23,8 +23,7 @@ class ContentTests(WorkspaceCase):
             sources.append(source)
         task = content.plan_text(sources, self.root)
         workflow.confirm(task["id"], purpose, "本次" + workflow.PURPOSES[purpose], root=self.root)
-        with patch.object(asr, "recognize", side_effect=AssertionError("provided text must not reach ASR")):
-            return workflow.run(task["id"], self.root)
+        return workflow.run(task["id"], self.root)
 
     def archived_ingest(self) -> dict:
         task = self.recognize_run(self.task("ingest"))

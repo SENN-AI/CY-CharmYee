@@ -1,16 +1,14 @@
 from __future__ import annotations
 
-import io
 import json
 import subprocess
 import sys
 import unittest
 import wave
 from pathlib import Path
-from unittest.mock import patch
 
 import support  # noqa: F401  # must precede douyin_text: sets the runtime path and a guarded default workspace
-from douyin_text import asr, content, credentials, subtitles, vault, workflow
+from douyin_text import content, subtitles, workflow
 from douyin_text.common import digest, write_json
 from support import SKILL_ROOT, WorkspaceCase
 
@@ -19,13 +17,6 @@ from support import SKILL_ROOT, WorkspaceCase
 UTTERANCES = [("大家好，我是小汪。", 0, 1500), ("今天聊对至二。", 1500, 2700),
               ("这把枪的伤害是三十五，", 2900, 4800), ("记得点赞关注。", 5000, 6300), ("拜拜。", 6500, 7000)]
 REVIEWED = "大家好，我是小王。\n今天聊对峙2，这把枪的伤害是35，记得点赞关注！拜拜。"
-
-
-class Recognition(io.BytesIO):
-    def __init__(self):
-        super().__init__(json.dumps({"result": {"text": "".join(text for text, _, _ in UTTERANCES), "utterances": [
-            {"text": text, "start_time": start, "end_time": end} for text, start, end in UTTERANCES]}}).encode())
-        self.headers = {"X-Api-Status-Code": "20000000", "X-Tt-Logid": "test-log"}
 
 
 def silence(path: Path, sample: bytes) -> Path:
@@ -56,10 +47,8 @@ class ReviewedSubtitleTests(WorkspaceCase):
     def recognized(self, *media: Path) -> dict:
         task = workflow.plan([str(path) for path in media or (self.wav,)], self.root)
         workflow.confirm(task["id"], "transcribe", "转成文字，校对后导出字幕", root=self.root)
-        with patch.object(credentials, "load", return_value={"api_key": "test-value"}), \
-                patch.object(asr.request, "urlopen", side_effect=lambda *a, **k: Recognition()), \
-                patch.object(vault, "publish", side_effect=AssertionError("unexpected vault publish")):
-            return workflow.run(task["id"], self.root)
+        cues = [{'text': value, 'start': start / 1000, 'end': end / 1000} for value, start, end in UTTERANCES]
+        return self.recognize_run(task, segments=cues)
 
     def review(self, task: dict, *texts: str, items: list[str] | None = None) -> list[Path]:
         files = []

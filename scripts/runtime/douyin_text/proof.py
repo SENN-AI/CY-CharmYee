@@ -118,7 +118,7 @@ def prepare(args, root=ROOT):
     if protected:
         kb = _exclude(task_id, root, kb)
     disabled = protected or kb.get('skipped', False)
-    if started['status'] in {'running', 'waiting_model', 'cancelled', 'interrupted',
+    if started['status'] in {'needs_listening', 'running', 'waiting_model', 'cancelled', 'interrupted',
                              'transcribing_in_background', 'failed', 'needs_intent'}:
         return {**started, 'knowledge': kb}
     with background.task_lock(task_id, root):

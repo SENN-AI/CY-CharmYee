@@ -10,7 +10,7 @@ import unittest
 import wave
 
 from support import SKILL_ROOT
-from douyin_text import asr, workflow
+from douyin_text import workflow
 from douyin_text.common import digest, read_json, write_json
 
 
@@ -35,7 +35,8 @@ class ProofFlow(unittest.TestCase):
         job = {'id': 'local-' + digest(media), 'source': str(media), 'title': title}
         folder = self.root / 'outputs' / job['id'] / workflow.LEGACY_ASR_PROFILE
         workflow.write_result({'created': '2026-01-01T00:00:00+08:00', 'engine': 'doubao-auc-turbo',
-            'parameters': asr.PARAMETERS, 'source': job, 'source_media_sha256': digest(media),
+            'parameters': {"model_name": "bigmodel", "enable_ddc": False, "enable_punc": True,
+                           "enable_itn": False, "show_utterances": True}, 'source': job, 'source_media_sha256': digest(media),
             'segments': [{'text': text, 'start': 0.3, 'end': 1.6}], 'text': text, 'duration': 3}, folder, self.root)
         return folder
 

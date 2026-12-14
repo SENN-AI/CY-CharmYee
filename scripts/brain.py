@@ -24,7 +24,18 @@ def main() -> int:
         settings = state_root() / "settings.json"
         if settings.exists():
             workspace = json.loads(settings.read_text(encoding="utf-8-sig"))["workspace"]
-    workspace = Path(workspace or Path.home() / "Documents/cy-charmyee").expanduser().resolve()
+    if not workspace:
+        raise ValueError("尚未登记工作区，请先选择 D、E 或 F 盘上的工作区并完成安装")
+    workspace = Path(workspace).expanduser().resolve()
+    if os.name == "nt" and remaining[:1] in (["init"], ["workspace"]) and not (workspace / "config.json").exists():
+        from ctypes import create_unicode_buffer, windll
+        documents = create_unicode_buffer(260)
+        denied = [Path.home() / "Documents"]
+        if windll.shell32.SHGetFolderPathW(None, 5 | 0x4000, None, 0, documents) == 0 and documents.value:
+            denied.append(Path(documents.value))
+        if (workspace.drive.upper() not in ("D:", "E:", "F:") or workspace.parent == workspace
+                or any(workspace.is_relative_to(path.resolve()) for path in denied)):
+            raise ValueError("请在 D、E 或 F 盘选择独立工作区，不能使用系统文档目录")
     resource = Path(__file__).resolve().parent / "runtime"
     skill_root = resource.parent.parent
     if workspace == skill_root or workspace.is_relative_to(skill_root) or skill_root.is_relative_to(workspace):
@@ -37,6 +48,9 @@ def main() -> int:
     os.environ["PATH"] = str(links) + os.pathsep + os.environ.get("PATH", "")
     sys.dont_write_bytecode = True
     sys.path.insert(0, str(resource))
+    if remaining and remaining[0] == 'listen':
+        from douyin_text.listen import main as listen
+        return listen(remaining[1:])
     if remaining and remaining[0] in {"check-update", "update"}:
         from runtime.douyin_text.messages import ArgumentParser, emit_json
         from updates import apply_update, check_updates, notice_text
@@ -60,4 +74,4 @@ if __name__ == "__main__":
     except (ValueError, RuntimeError, KeyError, OSError, argparse.ArgumentError) as exc:
         from runtime.douyin_text.messages import emit_json, error_result
         emit_json(error_result(exc))
-        raise SystemExit(1)
+        raise SystemExit(1) from None

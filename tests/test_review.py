@@ -5,7 +5,7 @@ import subprocess
 from unittest.mock import patch
 
 import support  # noqa: F401
-from douyin_text import asr, media, review, workflow
+from douyin_text import media, review, workflow
 from douyin_text.common import digest, read_json
 from support import WorkspaceCase
 
@@ -81,9 +81,7 @@ class ReviewTests(WorkspaceCase):
     def test_text_capability_needs_no_visual_or_audio_tools(self):
         task = self.recognize_run(self.task())
         before = digest(workflow.task_path(task["id"], self.root))
-        with patch.object(review, "frames", side_effect=AssertionError("no image capability")), \
-                patch.object(review, "audio_files", side_effect=AssertionError("no audio capability")), \
-                patch.object(asr, "recognize", side_effect=AssertionError("no extra ASR")):
+        with patch.object(review, "frames", side_effect=AssertionError("no image capability")), patch.object(review, "audio_files", side_effect=AssertionError("no audio capability")):
             report = review.prepare(task["id"], self.root)
         self.assertEqual("text", report["items"][0]["mode"])
         self.assertFalse(report["review_completed"])
@@ -92,9 +90,8 @@ class ReviewTests(WorkspaceCase):
     def test_actual_frames_have_source_timestamps_and_do_not_claim_review(self):
         task = self.video_task()
         original_hash = digest(self.path(task["results"][0]["text"]))
-        with patch.object(asr, "recognize", side_effect=AssertionError("no extra ASR")):
-            report = review.prepare(task["id"], self.root, images=True, start=0.5, end=1.0,
-                                    every_frame=True, max_frames=10)
+        report = review.prepare(task["id"], self.root, images=True, start=0.5, end=1.0,
+                                every_frame=True, max_frames=10)
         self.assertEqual("prepared", report["status"])
         visual = report["items"][0]["visual"]
         self.assertEqual([0.5, 0.75, 1.0], [item["time_seconds"] for item in visual["frames"]])
@@ -110,8 +107,7 @@ class ReviewTests(WorkspaceCase):
 
     def test_visual_sampling_and_audio_reuse_run_without_cloud_calls(self):
         task = self.video_task()
-        with patch.object(asr, "recognize", side_effect=AssertionError("no extra ASR")):
-            report = review.prepare(task["id"], self.root, images=True, audio=True, max_frames=2)
+        report = review.prepare(task["id"], self.root, images=True, audio=True, max_frames=2)
         self.assertEqual("prepared", report["status"])
         item = report["items"][0]
         self.assertEqual("sampled", item["visual"]["mode"])
@@ -146,7 +142,7 @@ class ReviewTests(WorkspaceCase):
         self.assertTrue(all(self.path(item["file"]).is_file() for item in saved["items"][0]["visual"]["frames"]))
 
     def test_nonzero_container_start_uses_playback_relative_timestamps(self):
-        task = self.video_task()
+        self.video_task()
         shifted = self.parent / "shifted.mp4"
         subprocess.run([shutil.which("ffmpeg"), "-hide_banner", "-loglevel", "error", "-nostdin",
                         "-i", str(self.video), "-map", "0", "-c", "copy", "-output_ts_offset", "4", str(shifted)],

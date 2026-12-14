@@ -3,11 +3,10 @@ from __future__ import annotations
 import copy
 import io
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
-import support
 from support import WorkspaceCase, read_json, write_json
-from douyin_text import asr, background, cli, content, local_asr, numbers, subtitles, workflow
+from douyin_text import background, cli, content, numbers, subtitles, workflow
 from douyin_text.common import config, digest
 
 
@@ -16,9 +15,9 @@ DISPLAYED = ['只有 182 毫克，', '腾讯的 18 个智能体，手游 FPS 的
 
 
 def recognized():
-    return {**local_asr.specification(), 'text': ''.join(RAW), 'segments': [
+    return {'parameters': {}, 'model': 'legacy', 'model_sha256': '0' * 64, 'vad_sha256': '1' * 64, 'text': ''.join(RAW), 'segments': [
         {'start': i, 'end': i + 1, 'text': text, 'raw_text': text} for i, text in enumerate(RAW)],
-        'hotwords': None, 'engine': local_asr.ENGINE, 'sherpa_onnx_version': '2.0.1', 'threads': 3,
+        'hotwords': None, 'engine': workflow.LEGACY_LOCAL, 'sherpa_onnx_version': '2.0.1', 'threads': 3,
         'worker_pid': 123, 'elapsed_seconds': 0.01, 'recognizer_threads': 3}
 
 
@@ -30,14 +29,24 @@ class DisplayTests(WorkspaceCase):
                    'asr_engine': 'local', 'chunk_seconds': 300, **values})
 
     def local_run(self, task=None):
-        worker = Mock(recognize=Mock(side_effect=lambda *a, **k: recognized()))
-        with patch.object(local_asr, 'waiting_for_model', return_value=None), \
-             patch.object(local_asr, 'Worker', return_value=worker), \
-             patch.object(asr, 'recognize', side_effect=AssertionError('不应调用豆包')), \
-             patch.object(workflow.credentials, 'load', side_effect=AssertionError('不应读取凭据')):
-            done = workflow.run((task or self.task())['id'], self.root)
-        self.assertEqual('awaiting_review', done['status'], done.get('failures'))
-        return done
+        task = task or self.task()
+        result = recognized()
+        task.update(asr_profile=workflow.legacy_profile(result), asr_engine='local')
+        workflow.save(task, self.root)
+        started = workflow.run(task['id'], self.root)
+        if started['results']:
+            return started
+        row = started['listening'][0]
+        result.update(asr_profile=workflow.legacy_profile(result), source=read_json(
+            workflow.task_path(task['id'], self.root).parent / 'jobs.json')[0], created='2026-01-01',
+            source_media_sha256=row['source_sha256'], duration=row['duration'])
+        workflow.apply_display(result, workflow.display_options(config(self.root)))
+        folder = self.root / 'outputs' / row['id'] / result['asr_profile']
+        entry = workflow.write_result(result, folder, self.root)
+        task.update(asr_engine='local', asr_profile=result['asr_profile'], status='awaiting_review',
+                    results=[entry], listening=[])
+        workflow.save(task, self.root)
+        return task
 
     def snapshot(self, folder=None):
         return {p.relative_to(self.root).as_posix(): digest(p)
@@ -54,8 +63,8 @@ class DisplayTests(WorkspaceCase):
         self.assertEqual(DISPLAYED, [s['text'] for s in result['segments']])
         self.assertEqual(result['text'] + '\n', self.path(item['text']).read_text(encoding='utf-8'))
         self.assertIn('模型原文保存在 result.json', self.path(item['markdown']).read_text(encoding='utf-8'))
-        self.assertEqual(result['asr_profile'], local_asr.profile_for(result))
-        self.assertEqual(result['asr_profile'], local_asr.profile_for({**result, 'display': {}}))
+        self.assertEqual(result['asr_profile'], workflow.legacy_profile(result))
+        self.assertEqual(result['asr_profile'], workflow.legacy_profile({**result, 'display': {}}))
         display = result['display']
         self.assertTrue(display['number_conversion'])
         self.assertTrue(display['cjk_spacing'])
@@ -99,11 +108,6 @@ class DisplayTests(WorkspaceCase):
                 self.configure(**{key: value})
                 with self.subTest(key=key, value=value), self.assertRaisesRegex(ValueError, '布尔值'):
                     workflow.display_options(config(self.root))
-                worker = Mock()
-                with patch.object(workflow.media, 'extract', side_effect=AssertionError('配置错误不应提取音轨')), \
-                     self.assertRaisesRegex(ValueError, '布尔值'):
-                    workflow._transcribe({'id': 'invalid-config'}, done, self.root, retry_failed=False, worker=worker)
-                worker.recognize.assert_not_called()
                 self.configure(number_conversion=False, cjk_spacing=False)
 
     def test_multichunk_separators_raw_and_unchanged_segments_are_preserved(self):
@@ -185,8 +189,7 @@ class DisplayTests(WorkspaceCase):
         before = self.snapshot(self.path(item['result']).parent)
         basis = copy.deepcopy(registered['review'])
         self.configure(cjk_spacing=False)
-        with patch.object(local_asr, 'Worker', side_effect=AssertionError('不应识别')):
-            new = workflow.redisplay(done['id'], self.root, number_conversion=False)
+        new = workflow.redisplay(done['id'], self.root, number_conversion=False)
         result = read_json(self.path(new['results'][0]['result']))
         self.assertEqual(''.join(RAW), result['text'])
         self.assertEqual(''.join(RAW), result['raw_text'])

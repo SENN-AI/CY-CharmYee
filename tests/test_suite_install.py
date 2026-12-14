@@ -78,7 +78,7 @@ class SuiteInstallTests(unittest.TestCase):
             self.assertEqual(str(self.skills / 'cy-charmyee'), result['shared_root'])
         subprocess.run([sys.executable, '-m', 'venv', '--without-pip', str(self.workspace / '.venv')], check=True, capture_output=True)
         first = self.invoke('cy-download', 'welcome')
-        self.assertEqual('needs_speech_credentials', first['readiness']['new_speech'])
+        self.assertEqual('host_listening', first['readiness']['new_speech'])
         self.assertEqual('available_to_agent', first['readiness']['existing_text'])
         self.assertTrue(first['onboarding']['due'])
         self.invoke('cy-transcribe', 'welcome', '--acknowledge')

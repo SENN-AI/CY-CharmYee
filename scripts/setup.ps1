@@ -1,5 +1,6 @@
 ﻿param(
     [string]$Workspace,
+    [string]$LegacyStateDirectory,
     [string]$Vault,
     [switch]$CreateVault,
     [string]$AssistantRoot,
@@ -12,14 +13,22 @@
 $ErrorActionPreference = 'Stop'
 $skillRoot = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'paths.ps1')
-$settingsPath = Join-Path (Get-CyStateRoot) 'settings.json'
-if (-not $Workspace) {
-    if (Test-Path -LiteralPath $settingsPath) {
-        $Workspace = (Get-Content -LiteralPath $settingsPath -Raw -Encoding UTF8 | ConvertFrom-Json).workspace
-    } else {
-        $Workspace = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'cy-charmyee'
-    }
+. (Join-Path $PSScriptRoot 'migration.ps1')
+$plan = Get-CyMigrationPlan (Get-CyStateRoot) (Split-Path -Parent $skillRoot) $Workspace $LegacyStateDirectory
+if ($plan.choice_required) {
+    @{status='needs_workspace_choice';candidates=$plan.candidates} | ConvertTo-Json -Depth 6
+    exit 2
 }
+$Workspace = $plan.workspace
+if (-not $Workspace) {
+    $prompt = Get-CyWorkspacePrompt
+    if ($NonInteractive -or -not $prompt.choices.Count) {
+        $prompt | ConvertTo-Json -Depth 4
+        exit 2
+    }
+    $Workspace = Read-CyWorkspaceChoice $prompt
+}
+if (-not $plan.selected) { Assert-CyNewWorkspace $Workspace }
 $workspacePath = [IO.Path]::GetFullPath($Workspace)
 
 function Refresh-ProcessPath {
@@ -56,10 +65,10 @@ if (-not $PythonExecutable) {
     }
 }
 if (-not $PythonExecutable -or -not (Test-Path -LiteralPath $PythonExecutable)) {
-    throw '未找到 Python 3.12。安装完整 Python（含 pip、venv、Tk）后，使用 -PythonExecutable 指定路径。'
+    throw '未找到 Python 3.12。安装完整 Python（含 pip、venv）后，使用 -PythonExecutable 指定路径。'
 }
-& $PythonExecutable -c 'import sys, tkinter, venv; assert sys.version_info >= (3,12)'
-if ($LASTEXITCODE -ne 0) { throw '需要含 Tk、venv 的完整 Python 3.12 或更高版本。' }
+& $PythonExecutable -c 'import sys, venv; assert sys.version_info >= (3,12)'
+if ($LASTEXITCODE -ne 0) { throw '需要含 pip、venv 的完整 Python 3.12 或更高版本。' }
 
 $brainPath = Join-Path $PSScriptRoot 'brain.py'
 $configPath = Join-Path $workspacePath 'config.json'
@@ -68,8 +77,8 @@ if (Test-Path -LiteralPath $configPath) {
     $configuredVault = (Get-Content -LiteralPath $configPath -Raw -Encoding UTF8 | ConvertFrom-Json).vault_root
 }
 if (-not $Vault -and -not $configuredVault) {
-    if ($NonInteractive -and $CreateVault) {
-        $baseVault = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'cy-charmyee-知识库'
+    if ($CreateVault) {
+        $baseVault = Join-Path (Split-Path -Parent $workspacePath) 'cy-charmyee-知识库'
         $Vault = $baseVault
         $suffix = 2
         $knownLibrary = $false
@@ -84,16 +93,6 @@ if (-not $Vault -and -not $configuredVault) {
         }
         $CreateVault = -not $knownLibrary
         Write-Output ('自动配置知识库：' + $Vault)
-    } elseif (-not $NonInteractive) {
-        Write-Output '首次知识库配置：1 指定已有知识库；2 新建轻量 Markdown 知识库；3 稍后配置。'
-        $vaultChoice = Read-Host '请选择 1、2 或 3'
-        if ($vaultChoice -in @('1', '2')) {
-            $Vault = Read-Host '请输入知识库完整目录（应与工作目录分开）'
-            if (-not $Vault) { throw '知识库目录为空，未继续。' }
-            if ($vaultChoice -eq '2') { $CreateVault = $true }
-        } elseif ($vaultChoice -ne '3') {
-            throw '未选择有效配置方式，未继续。'
-        }
     }
 }
 if ($CreateVault -and $configuredVault -and $Vault -and
@@ -102,6 +101,7 @@ if ($CreateVault -and $configuredVault -and $Vault -and
     # Resume the same configured installation without recreating library rules.
     $CreateVault = $false
 }
+$freshWorkspace = -not (Test-Path -LiteralPath $workspacePath)
 $initArgs = @('--workspace', $workspacePath, 'init')
 if ($Vault) { $initArgs += @('--vault', $Vault) }
 if ($CreateVault) { $initArgs += '--create-vault' }
@@ -109,6 +109,13 @@ if ($AssistantRoot) { $initArgs += @('--assistant', $AssistantRoot) }
 if (-not $NoRegister) { $initArgs += '--register' }
 & $PythonExecutable -X utf8 $brainPath @initArgs
 if ($LASTEXITCODE -ne 0) { throw '工作目录或知识库配置失败，未继续安装。' }
+
+if ($freshWorkspace) {
+    foreach ($name in @('.local','.cache','.venv','runs','outputs')) {
+        $directory = [IO.Directory]::CreateDirectory((Join-Path $workspacePath $name))
+        $directory.Attributes = $directory.Attributes -bor [IO.FileAttributes]::Hidden
+    }
+}
 
 if ($SkipDependencies) {
     Write-Output '仅完成隔离配置检查，运行依赖尚未安装。'
@@ -138,10 +145,4 @@ if (-not $SkipBrowserInstall) {
 & $pythonPath -X utf8 $brainPath --workspace $workspacePath doctor
 if ($LASTEXITCODE -ne 0 -and -not $SkipBrowserInstall) { throw '环境检查未通过，请看缺失项。' }
 if ($SkipBrowserInstall) { Write-Output '已跳过浏览器安装；抖音链接功能仍需补齐 Chromium。' }
-Write-Output '依赖配置完成。语音 Key 请在本机配置；有凭据不代表真实识别已验证。'
-Write-Output ('豆包手把手教程：' + (Join-Path $skillRoot '豆包配置教程.html'))
-if ($NonInteractive) {
-    Write-Output '环境准备完成。安装器将继续验证本地入口；语音凭据和知识库按任务需要配置，用户无需手动执行命令。'
-} else {
-    Write-Output '下一步：按教程开通语音极速版并取得 API Key，再双击“配置豆包.cmd”保存；首次实际任务通过随包程序调用豆包 API。'
-}
+Write-Output ('工作区已准备好。打开 ' + (Join-Path $workspacePath '开始使用.md') + '，或直接在聊天里把素材交给承意。')

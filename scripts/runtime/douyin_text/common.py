@@ -14,7 +14,8 @@ from .identity import env_value
 
 RESOURCE_ROOT = Path(__file__).resolve().parents[1]
 SKILL_ROOT = RESOURCE_ROOT.parents[1]
-ROOT = Path(env_value("WORKSPACE") or Path.home() / "Documents" / "cy-charmyee").expanduser().resolve()
+_WORKSPACE = env_value("WORKSPACE")
+ROOT = Path(_WORKSPACE).expanduser().resolve() if _WORKSPACE else None
 SHANGHAI = timezone(timedelta(hours=8))
 
 
@@ -100,10 +101,8 @@ def write_json(path: Path, value) -> None:
 
 
 def config(root: Path = ROOT) -> dict:
-    defaults = {"chunk_seconds": 300, "asr_timeout_seconds": 300, "vault_root": None, "assistant_root": None,
-                "asr_engine": "doubao", "asr_threads": None, "asr_queue_timeout_seconds": 600,
-                "asr_background_threshold_seconds": 120, "number_conversion": False, "cjk_spacing": True,
-                "asr_hotwords": False, "asr_hotwords_limit": 20}
+    defaults = {"vault_root": None, "assistant_root": None, "chunk_seconds": 300,
+                "number_conversion": False, "cjk_spacing": True}
     path = root / "config.json"
     return {**defaults, **(read_json(path) if path.exists() else {})}
 

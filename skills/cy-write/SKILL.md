@@ -8,7 +8,7 @@ license: MIT
 
 根据用户要求改写、润色或压缩抖音及音视频相关文稿；显式调用本 Skill 时，也可处理用户提供的现有文字。原稿与改稿分别保存，不虚构经历、数据或权益。
 
-先运行 `& '<当前子 Skill>/scripts/invoke.ps1' guide`。成功时从 JSON 的 `references.suite` 读取共用规则，并读 `references.content` 及其指向的 `references/content-writing.md` 文稿改写说明；需要先转写媒体时再读 `references.runtime`。后续命令可经本子 Skill 的 `scripts/invoke.ps1` 透传。`guide` 返回错误或非零退出时，报告实际问题并停止，不能猜测共享目录或继续使用不一致的安装。
+先运行 `& '<当前子 Skill>/scripts/invoke.ps1' guide`。成功时从 JSON 的 `references.suite` 读取共用规则，并读 `references.content` 及其指向的 `references/content-writing.md` 文稿改写说明；单条视频按共用规则直接听看后写稿，需要独立识别时再读 `references.runtime`。后续命令可经本子 Skill 的 `scripts/invoke.ps1` 透传。`guide` 返回错误或非零退出时，报告实际问题并停止，不能猜测共享目录或继续使用不一致的安装。
 
 工作知识库已开启时，先按共享目录 `references/creative.md` 用主题词查案例、过往口播和用户采纳或否定的表达。无结果也继续，不能将参考作者当成用户。
 

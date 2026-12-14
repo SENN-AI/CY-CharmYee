@@ -41,9 +41,14 @@ class PackageTests(unittest.TestCase):
             with zipfile.ZipFile(result["zip"]) as archive:
                 names = archive.namelist()
                 manifest = json.loads(archive.read("cy-charmyee/bundle.json"))
-                self.assertEqual((SKILL_ROOT / 'assets/silero_vad.onnx').read_bytes(),
-                                 archive.read('cy-charmyee/assets/silero_vad.onnx'))
+                retired = {'asr.py', 'credentials.py', 'credential_dialog.py', 'local_asr.py',
+                           'local_asr_worker.py', 'models.json', 'silero_vad.onnx', '配置豆包.cmd', '配置豆包旧版.cmd'}
+                self.assertFalse({Path(k).name for k in names} & retired)
+                self.assertIn('cy-charmyee/scripts/runtime/douyin_text/listen.py', names)
+                deps = archive.read('cy-charmyee/scripts/runtime/requirements.lock.txt')
+                self.assertNotIn(b'sherpa-onnx', deps)
+                self.assertNotIn(b'numpy', deps)
         self.assertIn("cy-charmyee/scripts/brain.py", names)
-        self.assertIn('assets/silero_vad.onnx', manifest['file_sha256'])
+        self.assertNotIn('assets/silero_vad.onnx', manifest['file_sha256'])
         self.assertFalse([name for name in names if name.startswith("cy-charmyee/tests/")])
         self.assertFalse([name for name in manifest["file_sha256"] if name.startswith("tests/")])

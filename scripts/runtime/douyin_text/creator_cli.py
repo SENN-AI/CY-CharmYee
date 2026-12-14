@@ -13,7 +13,7 @@ def add_parser(commands):
     compare.add_argument('--metric', required=True)
     compare.add_argument('--phrase', required=True)
     compare.set_defaults(cached_only=True)
-    plan = sub.add_parser('plan', help='建立博主任务，不下载、不提交付费识别')
+    plan = sub.add_parser('plan', help='建立博主任务，仅登记来源和目标')
     plan.add_argument('source')
     plan.add_argument('--mode', choices=('analyze', 'download'), required=True)
     plan.add_argument('--quality', choices=('best', 'compact'))
@@ -31,21 +31,10 @@ def add_parser(commands):
     discovery.add_argument('task')
     discovery.add_argument('--anonymous-only', action='store_true')
     discovery.add_argument('--max-seconds', type=float, default=600)
-    preflight = sub.add_parser('preflight', help='展示新增识别用量，不请求语音 API')
-    preflight.add_argument('task')
-    preflight.add_argument('--price-per-hour', type=float, help='仅填用户账户实际适用的每小时单价')
-    preflight.add_argument('--item', action='append', help='只预览这些已发现的作品 ID；默认全部')
-    approval = sub.add_parser('authorize', help='登记用户看过用量后的整批付费授权')
-    approval.add_argument('task')
-    approval.add_argument('--quote', required=True)
-    approval.add_argument('--evidence', required=True)
-    approval.add_argument('--max-audio-seconds', type=float)
-    run = sub.add_parser('run', help='逐作品有限并发获取；下载模式永不识别，分析模式仅处理授权语音')
+    run = sub.add_parser('run', help='批量获取原片，分析模式交给当前 Agent 听看')
     run.add_argument('task')
     run.add_argument('--download-workers', type=int, default=2)
-    run.add_argument('--asr-workers', type=int, default=1)
     run.add_argument('--item-timeout', type=float, default=300)
-    run.add_argument('--retry-evidence', default='')
     run.add_argument('--limit-items', type=int, help='本次最多处理的作品数，仍保留全清单与未完成状态')
     run.add_argument('--item', action='append', help='本次只处理指定作品 ID')
     capability = sub.add_parser('capabilities', help='按当前会话实际工具更新能力，不按 Agent 品牌猜测')
@@ -96,13 +85,8 @@ def dispatch(args):
         return creator.reanalyze(args.task, args.instruction, images=args.images, parallel_vision=args.parallel_vision)
     if name == 'discover':
         return creator.discover(args.task, anonymous_only=args.anonymous_only, max_seconds=args.max_seconds)
-    if name == 'preflight':
-        return creator.preflight(args.task, price_per_hour=args.price_per_hour, item_ids=args.item)
-    if name == 'authorize':
-        return creator.authorize(args.task, args.quote, args.evidence, max_audio_seconds=args.max_audio_seconds)
     if name == 'run':
-        return creator.run(args.task, download_workers=args.download_workers, asr_workers=args.asr_workers,
-                           item_timeout=args.item_timeout, retry_evidence=args.retry_evidence,
+        return creator.run(args.task, download_workers=args.download_workers, item_timeout=args.item_timeout,
                            limit_items=args.limit_items, item_ids=args.item)
     if name == 'prepare':
         return creator_review.prepare(args.task, max_frames=args.max_frames, strategy=args.strategy,

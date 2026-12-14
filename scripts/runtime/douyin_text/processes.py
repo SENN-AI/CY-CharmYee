@@ -200,7 +200,7 @@ class Worker:
         while not response_file.is_file():
             if time.monotonic() - started >= timeout:
                 self.close()
-                raise TimeoutError('素材获取超过总时限，已停止本次获取进程；未提交豆包')
+                raise TimeoutError('素材获取超过总时限，已停止本次获取进程')
             if self.process.poll() is not None:
                 self.close()
                 raise RuntimeError('后台获取进程提前退出，详情保存在本地 worker 日志')
