@@ -12,7 +12,7 @@ from . import acquisition, identity
 from .common import ROOT, SKILL_ROOT, inside, read_json
 
 ACQUISITION_FALLBACK = '在抖音 App 里保存到本地，再把文件拖给我。'
-ACQUISITION_STAGES = {'metadata', 'audio', 'acquisition', 'download'}
+ACQUISITION_STAGES = {'metadata', 'audio', 'video', 'acquisition', 'download'}
 ACQUISITION_REASONS = {'metadata_unavailable', 'media_unavailable', 'navigation_timeout',
                        'http_error', 'browser_error', 'verification_required', 'login_required',
                        'acquisition_timeout', 'acquisition_error'}

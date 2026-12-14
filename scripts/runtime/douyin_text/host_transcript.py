@@ -25,10 +25,8 @@ def _register(job, task, request, file, root):
     if (data.get('source_sha256') != checksum or request['source_sha256'] != checksum
             or (job['id'].startswith('local-') and job['id'] != 'local-' + checksum)):
         raise ValueError('音视频和听稿的来源校验不符，请核对原片。')
-    total = request['audio_duration'] or request['duration']
     heard = data.get('heard_until')
-    if not total or type(heard) not in (float, int) or not math.isfinite(heard) or abs(total - heard) > .1:
-        raise ValueError('尚未确认完整音轨覆盖，不能登记完整逐字稿。')
+    total = listen.verified_end(path, request, heard)
     text = data.get('text')
     if not isinstance(text, str) or not text.strip():
         raise ValueError('缺少听写正文，不能将空白登记为逐字稿。')

@@ -81,6 +81,60 @@ class HostAudio(unittest.TestCase):
         for action in ('configure', 'models', 'preflight'):
             self.cli(action, error=True)
 
+    def test_batch_materializes_each_available_source_and_keeps_failed_position(self):
+        self.make_video()
+        first = self.video
+        self.video = self.home / 'another.mp4'
+        self.make_video(2)
+        # A non-video Douyin path exercises the URL acquisition route and fails before networking.
+        bad = 'https://www.douyin.com/not-a-video/'
+        task = self.cli('plan', first, bad, self.video)['id']
+        self.cli('confirm', task, '--purpose', 'transcribe', '--evidence', '逐条转写')
+        run = self.cli('run', task, '--anonymous-only')
+        self.assertEqual('needs_listening', run['status'])
+        self.assertEqual([1, 3], [item['number'] for item in run['listening']])
+        self.assertEqual([digest(first), digest(self.video)], [r['source_sha256'] for r in run['listening']])
+        self.assertEqual([2], [f['input_number'] for f in run['failures']])
+        self.assertFalse(list(self.root.rglob('*.wav')))
+        self.assertFalse(list(self.root.rglob('chunks.json')))
+
+    def test_resume_keeps_download_gap_for_unavailable_work_in_same_profile(self):
+        self.start()
+        directory = self.root / 'runs' / self.task
+        task = read_json(directory / 'task.json')
+        failure = {'input_number': 1, 'id': 'douyin-9876543', 'stage': 'video',
+                   'reason': 'media_unavailable', 'error': '原片获取失败'}
+        task.update(inputs=['https://www.douyin.com/user/selected'], failures=[failure])
+        write_json(directory / 'task.json', task)
+        resumed = self.cli('run', self.task, '--saved-scope')
+        self.assertEqual([failure], resumed['acquisition_gaps'])
+        self.assertEqual(self.row['id'], resumed['listening'][0]['id'])
+
+    def test_mkv_end_is_measured_from_audio_not_longer_picture(self):
+        src = self.home / '有尾画面.mkv'
+        subprocess.run(['ffmpeg', '-v', 'error', '-nostdin', '-f', 'lavfi', '-i',
+                        'color=s=64x64:r=5:d=4', '-f', 'lavfi', '-i', 'sine=duration=1.25',
+                        '-c:v', 'mpeg4', '-c:a', 'pcm_s16le', src], check=True, timeout=25)
+        task = self.cli('quick', src)
+        row, = task['listening']
+        self.assertIsNone(row['audio_duration'])
+        self.assertGreater(row['duration'], 3.9)
+        clip = self.cli('listen', src, '--emit')
+        self.assertAlmostEqual(1.25, clip['end'], places=2)
+        self.assertIsNone(clip['next_start'])
+        file = self.home / '稿.json'
+        args = ('attach', task['id'], '--item', row['id'], '--file', file)
+        data = {'text': '测试。', 'source_sha256': digest(src)}
+        for wrong in (.5, row['duration']):
+            write_json(file, {**data, 'heard_until': wrong})
+            self.cli(*args, error=True)
+        write_json(file, {**data, 'heard_until': clip['end']})
+        result = self.cli(*args)
+        self.assertEqual('awaiting_review', result['status'])
+        self.assertAlmostEqual(1.25, read_json(self.root / result['results'][0]['result'])['duration'], places=2)
+        exact = self.cli('listen', src, '--seconds', '1.25', '--emit')
+        self.assertIsNone(exact['next_start'])
+
     def start(self):
         self.make_video()
         reply = self.cli('quick', self.video)

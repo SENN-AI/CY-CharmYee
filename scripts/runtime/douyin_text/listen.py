@@ -51,6 +51,30 @@ def inspect(path):
             'duration': _seconds(container.get('duration')), 'audio_offset': round(offset, 6)}
 
 
+def _pcm(info, start, seconds):
+    seek = max(0, start + info['audio_offset'])
+    return _run(['ffmpeg', '-nostdin', '-v', 'error', '-xerror', '-ss', str(seek),
+                 '-protocol_whitelist', 'file,pipe', '-i', info['file'], '-map', '0:a:0',
+                 '-t', str(seconds), '-ar', str(RATE), '-ac', '1', '-f', 's16le', 'pipe:1'])
+
+
+def verified_end(path, info, heard):
+    if type(heard) not in (int, float) or not math.isfinite(heard) or heard <= 0:
+        raise ValueError('需要提供实际听到的音轨末尾秒数。')
+    total = info.get('audio_duration')
+    if total is None:
+        # Matroska can omit stream duration. Check both sides of the reported
+        # endpoint without decoding the entire recording or trusting video length.
+        start = max(0., heard - .5)
+        pcm = _pcm({**info, 'file': str(path)}, start, 1.)
+        if not pcm:
+            raise ValueError('听取范围超出可解码音轨。')
+        total = round(start + len(pcm) / (RATE * 2), 6)
+    if abs(total - heard) > .1:
+        raise ValueError('尚未确认完整音轨覆盖，不能登记完整逐字稿。')
+    return total
+
+
 def window(path, start, seconds):
     if not math.isfinite(start) or start < 0 or not _seconds(seconds) or seconds > SECONDS:
         raise ValueError(f'开始秒数应非负，每次最多 {SECONDS} 秒。')
@@ -60,18 +84,20 @@ def window(path, start, seconds):
         raise ValueError('起点超出音轨时长。')
     command = ['ffmpeg', '-nostdin', '-v', 'error', '-xerror']
     raw = ['-ar', str(RATE), '-ac', '1', '-f', 's16le']
-    seek = max(0, start + info['audio_offset'])
-    pcm = _run(command + ['-ss', str(seek), '-protocol_whitelist', 'file,pipe', '-i', info['file'],
-                          '-map', '0:a:0', '-t', str(seconds), *raw, 'pipe:1'])
+    # Look ahead only for unknown lengths, including an exact window boundary.
+    pcm = _pcm(info, start, seconds if total else seconds + .05)
+    limit = round(seconds * RATE) * 2
+    eof = len(pcm) <= limit
+    pcm = pcm[:limit]
     actual = len(pcm) / (RATE * 2)
     if not actual:
         raise ValueError('该时间段没有可解码的声音。')
     end = round(start + actual, 6)
     if total and end < min(total, start + seconds) - .1:
         raise ValueError(f'音轨在 {end} 秒提前中断，不能视为已覆盖。')
-    if total and abs(total - end) <= .04:
+    if total and start + seconds >= total and abs(total - end) <= .04:
         end = total
-    done = end >= total if total else actual < seconds - .001
+    done = end >= total if total else eof
     encoded = _run(command + [*raw, '-i', 'pipe:0', '-c:a', 'libmp3lame', '-b:a', '56k', '-f', 'mp3', 'pipe:1'], pcm)
     if not encoded or len(encoded) > 740000:
         raise RuntimeError('音频传输大小异常，请缩短时间窗。')

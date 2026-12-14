@@ -17,13 +17,15 @@ def acquire(data):
     jobs = media.discover([data['value']], data.get('scope', {}), folder, root,
                          anonymous_only=data.get('anonymous_only', False), keep_going=True)
     metadata_seconds = time.monotonic() - started
+    return prepare_jobs(jobs, root, data, metadata_seconds)
+
+
+def prepare_jobs(jobs, root, data, metadata_seconds):
     failures = list(jobs.failures)
     ready = []
     for job in jobs:
         try:
             if data.get('source_only'):
-                if len(jobs) != 1 or failures:
-                    raise ValueError('需要一条可用的单独视频。')
                 with artifact_lock(root / '.cache' / job['id'] / 'source'):
                     media.materialize(job, root, require_audio=False)
             elif data.get('audio'):

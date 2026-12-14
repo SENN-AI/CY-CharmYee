@@ -10,7 +10,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
 
 from support import SKILL_ROOT
-from douyin_text import media
+from douyin_text import acquisition_worker, media
 from douyin_text.common import digest, read_json
 
 
@@ -84,6 +84,27 @@ class DirectVideo(unittest.TestCase):
         stored.write_bytes(b'changed')
         self.assertIn('变化', self.cli(link, '--cached-only', error=True)['error'])
         self.assertEqual(b'changed', stored.read_bytes())
+
+    def test_selected_works_from_one_profile_keep_independent_sources(self):
+        src = self.video(audio=True)
+        server = ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, directory=str(self.home)))
+        self.addCleanup(server.server_close)
+        serving = Thread(target=server.serve_forever, daemon=True)
+        serving.start()
+        try:
+            url = f'http://127.0.0.1:{server.server_port}/' + src.as_uri().rsplit('/', 1)[1]
+            jobs = media.Discovery([{'id': f'douyin-{n}', 'source': f'https://www.douyin.com/video/{n}',
+                                     'media': url, 'number': i} for i, n in enumerate((1234567, 2345678), 1)])
+            result = acquisition_worker.prepare_jobs(jobs, self.root, {'source_only': True}, 0.)
+        finally:
+            server.shutdown()
+            serving.join(timeout=3)
+        self.assertEqual([], result['failures'])
+        self.assertEqual([job['id'] for job in jobs], [job['id'] for job in result['jobs']])
+        files = [media.local_source(job, self.root) for job in jobs]
+        self.assertNotEqual(*files)
+        self.assertEqual([digest(src)] * 2, [digest(file) for file in files])
+        self.assertFalse(list(self.root.rglob('chunks.json')))
 
     def test_reject_ambiguous_inputs_and_offline_cache_misses(self):
         for value in ['https://www.douyin.com/user/1234', 'https://www.douyin.com/video/123',

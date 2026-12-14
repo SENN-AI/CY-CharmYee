@@ -173,12 +173,12 @@ def discover_one(value: str, scope: dict, run_dir: Path, root: Path, *, index=0,
 
 def acquire_batch(values: list[str], scope: dict, run_dir: Path, root: Path, *,
                   version: str, audio=True, anonymous_only=False, timeout=90, on_ready=None, source_only=False) -> Discovery:
-    """At most two acquisition workers; the deadline never encloses paid ASR."""
+    """Use at most two acquisition workers and keep results in input order."""
     from concurrent.futures import ThreadPoolExecutor, as_completed
     from queue import Queue
     from .processes import Worker
-    if source_only and (audio or len(values) != 1):
-        raise ValueError('直读只取一条原视频，不同时提取音频。')
+    if source_only and audio:
+        raise ValueError('获取原片时不能同时要求提取音频。')
     batch = run_dir / ('acquisition-' + uuid.uuid4().hex[:10])
     workers = [Worker(batch / f'worker-{n}.log') for n in range(min(2, len(values)))]
     available = Queue()
@@ -220,9 +220,9 @@ def acquire_batch(values: list[str], scope: dict, run_dir: Path, root: Path, *,
         write_json(batch / 'process-receipts.json', [r for worker in workers for r in worker.receipts])
     outcomes.sort(key=lambda item: item['input_number'])
     # Distinct URLs may resolve to the same locked artifact. Only reconcile a
-    # contention when this batch actually produced verified audio for that ID.
+    # contention when this batch actually verified the requested artifact.
     ready_by_id = {job['id']: job for outcome in outcomes for job in outcome['jobs']
-                   if job.get('audio_verified')}
+                   if source_only or job.get('audio_verified')}
     for outcome in outcomes:
         failures = []
         for failure in outcome['failures']:

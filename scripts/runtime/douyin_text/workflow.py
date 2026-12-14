@@ -469,7 +469,7 @@ def _run(task_id: str, root: Path = ROOT, *, anonymous_only: bool = False,
         return publish(task_id, root=root)
     if anonymous_only:
         task['anonymous_only'] = True
-    acquisition_stages = {'metadata', 'audio', 'acquisition'}
+    acquisition_stages = {'metadata', 'audio', 'video', 'acquisition'}
     prior_gaps = list(task.get('acquisition_gaps', []))
     for failure in task.get('failures', []):
         if failure.get('stage') in acquisition_stages and failure not in prior_gaps:
