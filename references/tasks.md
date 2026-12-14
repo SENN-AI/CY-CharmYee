@@ -15,7 +15,9 @@
 
 ### 登记宿主听稿
 
-对 `listening` 清单逐条按[直听](runtime.md)听完整条原声，再将这一条的听稿写到任务目录的独立 JSON 文件。把该条 `source_sha256` 原样填入，`heard_until` 为实际听到的音轨末尾秒数，`text` 为正文。未听全时禁止登记完整稿。画面没有声音或全程无可辨认语音时，明确说明，不能虚构内容。只有可靠原始时码时才可附 `timing_source` 和 `segments`，每句包含 `start`、`end` 和 `text`，单位秒。
+对 `listening` 清单逐条按[直听](runtime.md)听完整条原声，再将这一条的听稿写到任务目录的独立 JSON 文件。把该条 `source_sha256` 原样填入，`heard_until` 为实际听到的音轨末尾秒数，`text` 为正文。未听全时禁止登记完整稿。画面没有声音或全程无可辨认语音时，明确说明，不能虚构内容。只有可靠原始时码时才可附 `timing_source` 和 `segments`，每句包含 `start`、`end` 和 `text`，单位秒。默认分句从音轨开头计时，登记时自动加上 `audio_offset`。已有原片时间码时填 `"timebase": "video"`，无需手动平移。`heard_until` 始终从音轨开头计时。
+
+仅博主分析可在听完全程并确认无口播后，用 `"no_speech": true` 代替正文，仍需 `source_sha256` 和 `heard_until`，不要附分句。听不清、未听完或无法播放时保留缺口。
 
 ```powershell
 & $dyRun attach <task> --item <id> --file '<听稿.json>'

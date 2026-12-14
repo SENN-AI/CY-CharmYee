@@ -146,10 +146,109 @@ class HostAudio(unittest.TestCase):
         self.args = ('attach', self.task, '--item', self.row['id'], '--file', self.file)
         self.data = dict(text='测试。', source_sha256=digest(self.video), heard_until=self.row['audio_duration'])
 
+    def test_preview_reads_verified_archives_without_publishing(self):
+        src = self.home / '原稿.txt'
+        src.write_text('留底原稿。', encoding='utf-8')
+        task = self.cli('plan-text', src)['id']
+        self.cli('confirm', task, '--purpose', 'ingest', '--evidence', '校对并归档')
+        self.cli('run', task)
+        self.assertIn('archive', self.cli('preview', task, error=True)['error'])
+        review = self.root / '校对.txt'
+        review.write_text('留底原稿。', encoding='utf-8')
+        self.cli('register-review', task, '--file', review)
+        self.cli('archive', task)
+        original = self.root / 'runs' / task / 'task.json'
+        before = digest(original)
+        sources = self.cli('preview', task)['sources']
+        self.assertEqual(['source_archive', 'reviewed_source'], [s['role'] for s in sources])
+        self.assertEqual(before, digest(original))
+        (self.root / sources[0]['file']).write_text('changed', encoding='utf-8')
+        self.cli('preview', task, error=True)
+
+    def test_delayed_audio_exports_both_timebases_on_video_timeline(self):
+        for base, start in ((None, 2), ('video', 4)):
+            with self.subTest(base=base):
+                src = self.home / f'delay-{base}.mkv'
+                subprocess.run(['ffmpeg', '-v', 'error', '-nostdin', '-f', 'lavfi', '-i',
+                                'color=s=64x64:r=5:d=5', '-itsoffset', '2', '-f', 'lavfi', '-i',
+                                f'sine=duration=3:sample_rate=24000:frequency={400+start}', '-c:v', 'mpeg4',
+                                '-af', 'asetnsamples=n=960:p=0',
+                                '-c:a', 'pcm_s16le', src], check=True, timeout=25)
+                task = self.cli('quick', src)
+                row, = task['listening']
+                self.assertEqual(2, row['audio_offset'])
+                heard = self.cli('listen', src, '--emit')['end']
+                self.assertEqual(3, heard)
+                file = self.home / '稿.json'
+                data = dict(text='测试。', source_sha256=digest(src), heard_until=heard, timing_source='原片')
+                args = ('attach', task['id'], '--item', row['id'], '--file', file)
+                for invalid in (dict(timebase='video', start=1), dict(timebase='audio', start=3),
+                                dict(timebase='unknown', start=2)):
+                    t = invalid['start']
+                    write_json(file, dict(data, timebase=invalid['timebase'],
+                                          segments=[dict(start=t, end=t+1, text=data['text'])]))
+                    self.cli(*args, error=True)
+                if base:
+                    data['timebase'] = base
+                write_json(file, dict(data, segments=[dict(start=start, end=start+1, text=data['text'])]))
+                attached = self.cli(*args)
+                result = read_json(self.root / attached['results'][0]['result'])
+                self.assertEqual(('video', 2, 3), (result['timebase'], result['audio_offset'], result['duration']))
+                for options in ((), ('--max-chars', '20')):
+                    path, = self.cli('export-srt', task['id'], *options)['files']
+                    self.assertIn('00:00:04,000 --> 00:00:05,000', Path(path).read_text(encoding='utf-8'))
+
+    def test_verified_instrumental_creator_video_advances_to_visual_review(self):
+        from douyin_text import creator, creator_review
+        from test_creator import post
+
+        self.video = self.root / '纯音.mp4'
+        self.make_video()
+        task = creator.plan('https://www.douyin.com/user/MS4test', images=True, root=self.root)['task']
+
+        def feed(url, profile, callback, **kwargs):
+            callback({'aweme_list': [post()], 'has_more': False}, {'complete': True, 'pages': 1})
+            return {'complete': True, 'pages': 1}
+
+        def local_video(value, job, root, timeout):
+            asset = dict(file=self.video.name, sha256=digest(self.video), bytes=self.video.stat().st_size,
+                         width=64, height=64, duration=2.25, has_audio=True)
+            return dict(kind='video', complete=True, asset=asset, quality=job['quality'])
+
+        creator.discover(task, root=self.root, scanner=feed)
+        creator.run(task, root=self.root, fetcher=local_video)
+        saved = creator.load(task, self.root)
+        ident, = saved['items']
+        row = saved['items'][ident]['speech']
+        self.assertEqual('needs_listening', row['status'])
+        file = self.home / '无口播.json'
+        args = ('attach', task, '--item', ident, '--file', file)
+        data = dict(no_speech=True, source_sha256=digest(self.video), heard_until=row['audio_duration'])
+        for change in (dict(text='假口播'), dict(heard_until=.2), dict(source_sha256='0'*64), dict(no_speech='true')):
+            write_json(file, dict(data, **change))
+            self.cli(*args, error=True)
+        write_json(file, data)
+        self.cli(*args)
+        creator.run(task, root=self.root, fetcher=local_video)
+        speech = creator.load(task, self.root)['items'][ident]['speech']
+        self.assertEqual('no_speech_detected', speech['status'])
+        self.assertEqual(digest(self.video), speech['source_media_sha256'])
+        self.assertNotIn('result', speech)
+        ready = creator_review.prepare(task, root=self.root, cached_only=True, max_frames=2)
+        self.assertFalse(ready['preparation']['waiting_materials_or_speech'])
+        self.assertFalse(ready['preparation']['errors'])
+        self.assertTrue(ready['packets'])
+        self.assertFalse(ready['preparation']['review_completed'])
+        self.video = self.root / '新原片.mp4'
+        self.make_video(2)
+        creator.run(task, root=self.root, fetcher=local_video)
+        self.assertEqual('needs_listening', creator.load(task, self.root)['items'][ident]['speech']['status'])
+
     def test_incomplete_or_wrong_source_never_saves_a_transcript(self):
         self.start()
         cue = dict(start=0, end=1, text='测试。')
         for change in (dict(heard_until=.2), dict(source_sha256='0'*64), dict(text=' '),
+                       dict(no_speech=True, text=''),
                        dict(segments=[cue]), dict(segments=[cue], timing_source='   '),
                        dict(segments=[cue, cue], timing_source='test'),
                        dict(segments=[dict(cue, end=5)], timing_source='test'),

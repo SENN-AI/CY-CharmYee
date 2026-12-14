@@ -242,14 +242,7 @@ def speech_job(post, asset=None):
 def cached_speech(post, root):
     if post['kind'] != 'video':
         return {'status': 'not_applicable'}
-    result = workflow.cached_result(speech_job(post), speech_task(post), root)
-    if result:
-        return result
-    folder = root / '.cache' / post['id'] / workflow.version_for(speech_task(post))
-    no_speech = folder / 'no-speech.json'
-    if no_speech.is_file():
-        return read_json(no_speech)
-    return None
+    return workflow.cached_result(speech_job(post), speech_task(post), root)
 
 
 def _fetch(post, task, root, timeout):
@@ -375,8 +368,13 @@ def run(task_id, *, download_workers=2, item_timeout=300, root=ROOT, limit_items
             else:
                 from .host_transcript import pending
                 asset = material['asset']
-                item['speech'] = cached_speech(post, root) or pending(
-                    speech_job(post, asset), inside(root, asset['file']), root)
+                prior = previous.get('speech', {})
+                if (prior.get('status') == 'no_speech_detected'
+                        and prior.get('source_media_sha256') == asset['sha256']):
+                    item['speech'] = prior
+                else:
+                    item['speech'] = cached_speech(post, root) or pending(
+                        speech_job(post, asset), inside(root, asset['file']), root)
                 item.pop('speech_error', None)
             state['items'][post['id']] = {**previous, **item}
 
@@ -418,8 +416,9 @@ def analysis_record(item, post, task, root):
 
 def review_material(post, item, root):
     material, speech = item.get('media', {}), item.get('speech', {})
-    if post['kind'] == 'video' and speech.get('result'):
-        checksum = read_json(inside(root, speech['result'])).get('source_media_sha256')
+    if post['kind'] == 'video' and (speech.get('result') or speech.get('status') == 'no_speech_detected'):
+        record = read_json(inside(root, speech['result'])) if speech.get('result') else speech
+        checksum = record.get('source_media_sha256')
         if checksum and material.get('asset', {}).get('sha256') != checksum:
             material = creator_files.source_for_transcript(post, checksum, root)
             if not material:

@@ -46,7 +46,7 @@ $dyRun = '<skill>\scripts\invoke.ps1'
 
 ## 获取与听写
 
-`creator run <task>` 获取已选原片。可用 `--limit-items` 或重复 `--item` 限定范围。下载任务只下载。分析任务返回 `listening` 后，按[登记宿主听稿](tasks.md#登记宿主听稿)逐条听写，使用同一个博主任务编号和对应作品 ID 执行 `attach`。旧稿校验后可复用。缺少声音或画面时明确保留缺口。
+`creator run <task>` 获取已选原片。可用 `--limit-items` 或重复 `--item` 限定范围。下载任务只下载。分析任务返回 `listening` 后，按[登记宿主听稿](tasks.md#登记宿主听稿)逐条听写，使用同一个博主任务编号和对应作品 ID 执行 `attach`。听完确认只有伴奏或静音的作品，用 `no_speech: true` 登记，继续看画面。旧稿校验后可复用。缺少声音或画面时明确保留缺口。
 
 ## 实际阅读、校对和逐条分析
 

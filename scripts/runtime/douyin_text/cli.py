@@ -261,6 +261,8 @@ def main(argv: list[str] | None = None) -> int:
             result = workflow.show(args.task)
         elif args.command == 'suspects':
             result = workflow.recalculate_suspects(args.task)
+        elif args.command == "preview":
+            result = {"sources": vault.publication_plan(workflow.load(args.task))}
         elif args.command == "export-srt":
             if args.reviewed or args.max_chars is not None or args.strip_end_punct:
                 result = subtitles.export(args.task, reviewed=args.reviewed, max_chars=args.max_chars,
@@ -269,12 +271,14 @@ def main(argv: list[str] | None = None) -> int:
                 result = {"files": workflow.export_srt(args.task)}
         elif args.command == "finish-analysis":
             result = workflow.finish_analysis(args.task, args.file)
-        else:
+        elif args.command == "publish":
             if len(args.page) != len(args.target) or len(args.page) != len(args.expected_sha256):
                 raise ValueError("每个知识页都需要对应的 --page、--target 和 --expected-sha256")
             pages = [{"file": file, "target": target, "expected_sha256": checksum if checksum != "-" else None}
                      for file, target, checksum in zip(args.page, args.target, args.expected_sha256)]
             result = (vault.stage(args.task, pages=pages) if args.stage_only else vault.publish(args.task, pages=pages))
+        else:
+            raise ValueError(f"未处理的命令 {args.command}")
         if args.command in {'attach', 'plan', 'plan-text', 'confirm', 'run', 'prepare', 'quick', 'finish', 'deliver',
                             'finish-analysis', 'reanalyze', 'publish', 'record-publication'} or command in {
                                 'creator export', 'creator plan', 'kb enable'}:
