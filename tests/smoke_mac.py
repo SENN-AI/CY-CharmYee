@@ -8,6 +8,7 @@ import tempfile
 
 
 def smoke(sandbox):
+    sandbox.mkdir(exist_ok=True)
     root = Path(__file__).resolve().parents[1]
     workspace = sandbox / "工作区 with spaces"
     skills = sandbox / "skills"
