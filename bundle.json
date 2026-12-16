@@ -108,7 +108,7 @@
     "scripts/runtime/douyin_text/acquisition_worker.py": "4d481f81a7e2eb700078cff0c98370e84ec812650e1420faee86c7ae25fe3367",
     "scripts/runtime/douyin_text/alignment.py": "80d9e9325e001d8f7481ddb9ab7ce1bcd3d03e8de9b54c3f057257ce8865ca79",
     "scripts/runtime/douyin_text/astra.py": "1c9cf3ae051c1bf62866e94ccd6b03801ae97963c3c571bd6dfbb0d32d94603e",
-    "scripts/runtime/douyin_text/auto_index.py": "a9abe2acf45a009f38664dc0e2edc6716c5c76e73d9b4901b0a6540424dc1aab",
+    "scripts/runtime/douyin_text/auto_index.py": "0c87889808eb78d9692e767da4a13754a06054032bd5135bad62857e0ec03bbd",
     "scripts/runtime/douyin_text/background.py": "8dac021211f9dd0a6fab74764e44914382ba2bd50da52707e5c50ac033908122",
     "scripts/runtime/douyin_text/catalog.py": "e9464f52457f791d3280d7269a7378f571e59ef1d03ae495cc7322545fe6bcd2",
     "scripts/runtime/douyin_text/cli.py": "6e2ba017a629f680058599a9a962a3cbb6016c0ae23d796e93688d8f21a5847b",

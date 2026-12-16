@@ -1,8 +1,10 @@
 """Exercise opt-in discovery through the real shared entrypoint in separate processes."""
+from contextlib import closing
 import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import sqlite3
 import subprocess
 import sys
@@ -10,6 +12,7 @@ import tempfile
 import unittest
 
 from support import SKILL_ROOT
+from douyin_text import auto_index
 from douyin_text import personal_vault as kb
 from douyin_text.common import write_json
 
@@ -43,8 +46,24 @@ class AutoIndexTests(unittest.TestCase):
         return json.loads(result.stdout)
 
     def cached(self):
-        with sqlite3.connect((self.root / '.local/search.sqlite').as_uri() + '?mode=ro', uri=True) as db:
+        uri = (self.root / '.local/search.sqlite').as_uri() + '?mode=ro'
+        with closing(sqlite3.connect(uri, uri=True)) as db:
             return {Path(path): text for path, text in db.execute("SELECT file, body FROM documents WHERE kind='knowledge'")}
+
+    def test_edited_note_can_be_read_but_a_replacement_is_rejected(self):
+        note = self.folder / '原笔记.md'
+        note.write_text('初稿', encoding='utf-8')
+        note.write_text('二稿', encoding='utf-8')
+        info = note.lstat()
+        stamp = auto_index._stamp(info)
+        reject = re.compile('保密内容')
+        self.assertTrue(auto_index._eligible(note, stamp, reject))
+        other = self.folder / '替换.md'
+        other.write_text('三稿', encoding='utf-8')
+        os.utime(other, ns=(info.st_atime_ns, info.st_mtime_ns))
+        other.replace(note)
+        with self.assertRaisesRegex(ValueError, '笔记在检查时已变化'):
+            auto_index._eligible(note, stamp, reject)
 
     def test_new_edit_rename_remove_and_noop_across_calls(self):
         state = (kb.home(self.root) / 'state.json').read_bytes()

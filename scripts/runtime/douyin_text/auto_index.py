@@ -21,7 +21,9 @@ def _digest(data):
 
 
 def _stamp(info):
-    return [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns]
+    # Windows Python 3.12 can report different ctimes for lstat and fstat after an edit.
+    extra_time = info.st_birthtime_ns if os.name == 'nt' else info.st_ctime_ns
+    return [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, extra_time]
 
 
 def _walk(folder, vault, exclude):
