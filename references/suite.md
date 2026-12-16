@@ -22,4 +22,6 @@
 
 ## 知识范围
 
+纯对话也先运行 `kb context`。入口按配置刷新索引。`collection_paused` 时仅按用户明确要求保存。
+
 `prepare` 和 `finish` 查看 `knowledge`，其他任务开始与交付前用 `kb context --task <稳定标识>`。未启用直接继续，同一对话已完成三次相关分析且用户有复用意图时，交付后可提一次建库，拒绝或要求不保存时不提。已启用按[范围](personal-vault.md)处理。要求不记住用 `--no-save` 或 `kb skip-task`。只按授权[入库](knowledge.md)，保存失败照常交付。

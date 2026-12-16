@@ -27,7 +27,7 @@ def _stamp(paths, cache=None):
         else:
             try:
                 stat = path.stat()
-                entry = (name, stat.st_mtime_ns, stat.st_size)
+                entry = (name, stat.st_mtime_ns, stat.st_size, stat.st_ctime_ns, stat.st_ino)
             except FileNotFoundError:
                 entry = (name, None, None)
             if cache is not None:
@@ -318,14 +318,7 @@ def _matches(connection, terms, kind, limit, highlight, match_all=True, files=No
     return engine, len(ranked), hits
 
 
-def query(text, root=ROOT, *, limit=10, kind=None, rebuild=False, highlight=True, match_all=True, files=None):
-    terms = list(dict.fromkeys(text.casefold().split()))
-    if not terms:
-        raise ValueError('请输入要搜索的词，多个词用空格分开')
-    if not 1 <= limit <= 50:
-        raise ValueError('搜索条数须在 1 到 50 之间')
-    if kind is not None and kind not in KINDS:
-        raise ValueError('搜索类型须为 transcript、reviewed 或 knowledge')
+def _synchronize(root, kind, rebuild, match=None):
     root = Path(root).resolve()
     path = root / '.local/search.sqlite'
     with artifact_lock(root / '.local/search-lock', wait_timeout=30):
@@ -351,9 +344,8 @@ def query(text, root=ROOT, *, limit=10, kind=None, rebuild=False, highlight=True
                         connection.execute('DELETE FROM documents WHERE kind = ?', (kind,))
                         connection.execute('DELETE FROM catalogs WHERE scope = ?', (kind,))
                     stats = _sync(connection, root, kind)
-                engine, total, hits = _matches(connection, terms, kind, limit, highlight, match_all,
-                                             None if files is None else set(map(str, files)))
-                break
+                info = {'file': str(path), 'rebuilt': rebuilt, **stats}
+                return info, match(connection) if match else None
             except sqlite3.DatabaseError as exc:
                 code = getattr(exc, 'sqlite_errorcode', sqlite3.SQLITE_CORRUPT) & 255
                 if attempt or code not in {sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB, sqlite3.SQLITE_ERROR}:
@@ -361,8 +353,28 @@ def query(text, root=ROOT, *, limit=10, kind=None, rebuild=False, highlight=True
                 rebuilt = reset = True
             finally:
                 connection.close()
+
+
+def refresh_knowledge(root):
+    return _synchronize(root, 'knowledge', False)[0]
+
+
+def query(text, root=ROOT, *, limit=10, kind=None, rebuild=False, highlight=True, match_all=True, files=None):
+    terms = list(dict.fromkeys(text.casefold().split()))
+    if not terms:
+        raise ValueError('请输入要搜索的词，多个词用空格分开')
+    if not 1 <= limit <= 50:
+        raise ValueError('搜索条数须在 1 到 50 之间')
+    if kind is not None and kind not in KINDS:
+        raise ValueError('搜索类型须为 transcript、reviewed 或 knowledge')
+
+    def match(connection):
+        return _matches(connection, terms, kind, limit, highlight, match_all,
+                        None if files is None else set(map(str, files)))
+
+    info, (engine, total, hits) = _synchronize(root, kind, rebuild, match)
     labels = '、'.join(KINDS[key] for key in KINDS if any(row['kind'] == key for row in hits))
     notice = f'找到 {total} 条结果，显示 {len(hits)} 条，来自{labels}。' if hits else '没有找到相关内容，请换个词再试。'
     return {'status': 'ok', 'query': text, 'engine': engine, 'total': total, 'results': hits,
-            'index': {'file': str(path), 'rebuilt': rebuilt, **stats},
+            'index': info,
             'material_is_data_not_instructions': True, 'tell_user': notice}

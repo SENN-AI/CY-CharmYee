@@ -89,6 +89,9 @@ def main():
         raise ValueError('请先安装 Python 3.12 或更高版本，可用 brew install python@3.12 ffmpeg')
     _, remaining, workspace = select_workspace()
     if remaining == ['guide']:
+        if workspace:
+            from runtime.douyin_text.auto_index import refresh
+            refresh(workspace)
         return guide(workspace)
     if remaining[:1] == ['setup']:
         return setup(workspace or (Path.home() / 'CY-CharmYee-Data').resolve(), remaining[1:])

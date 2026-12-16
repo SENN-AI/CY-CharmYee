@@ -55,6 +55,9 @@ def main() -> int:
         os.environ["PATH"] = str(links) + os.pathsep + os.environ.get("PATH", "")
     sys.dont_write_bytecode = True
     sys.path.insert(0, str(resource))
+    if remaining and remaining[0] != 'init':
+        from douyin_text.auto_index import refresh
+        refresh(workspace)
     if remaining and remaining[0] == 'listen':
         from douyin_text.listen import main as listen
         return listen(remaining[1:])
