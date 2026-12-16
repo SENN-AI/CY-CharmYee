@@ -13,7 +13,7 @@ The MIT license at the repository root applies to this project's own code and do
 | pyee | Playwright dependency | [MIT](https://github.com/jfhbrook/pyee/blob/main/LICENSE) |
 | typing_extensions | Python typing support | [PSF-2.0](https://github.com/python/typing_extensions/blob/main/LICENSE) |
 | Python | Local runtime | [PSF license](https://docs.python.org/3/license.html) |
-| FFmpeg / ffprobe | Audio extraction, media checks and preparation of review frames | [LGPL/GPL depending on build](https://ffmpeg.org/legal.html); Windows installer uses the [Gyan.FFmpeg WinGet package](https://github.com/microsoft/winget-pkgs/tree/master/manifests/g/Gyan/FFmpeg) |
+| FFmpeg / ffprobe | Audio extraction, media checks and preparation of review frames | [LGPL/GPL depending on build](https://ffmpeg.org/legal.html); macOS can use [Homebrew FFmpeg](https://formulae.brew.sh/formula/ffmpeg), Windows installer uses the [Gyan.FFmpeg WinGet package](https://github.com/microsoft/winget-pkgs/tree/master/manifests/g/Gyan/FFmpeg) |
 | Chromium | Playwright-managed browser | [Chromium and third-party notices](https://www.chromium.org/developers/how-tos/get-the-code/) included with its distribution |
 
 Exact Python package versions are pinned in `scripts/runtime/requirements.lock.txt`.

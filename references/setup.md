@@ -4,6 +4,10 @@
 
 首次安装或配置前，先按[首次介绍](onboarding.md)在聊天里问好并简述三个方向；用户已有明确目标时介绍后继续该目标。安装器的终端介绍不是聊天展示，也不会自动登记已展示。安装完成后读取结果指向的 `skill_file`，用 `welcome` 核对本机状态；实际展示介绍后再 `welcome --acknowledge`。这只登记展示，不代表用户理解或已授权其他操作。
 
+macOS 走[源码安装](../INSTALL.md#macos)，用 `./scripts/invoke.sh setup --link`，沿用已有登记或使用 `~/CY-CharmYee-Data`，用户指定其他独立目录时传 `--workspace`。通过 `./scripts/invoke.sh guide` 和 `doctor` 核对入口及环境。无需盘符和 PowerShell。
+
+## Windows 安装
+
 使用仓库源码根目录或 Release 安装 ZIP，按 [INSTALL.md](../INSTALL.md) 运行 `scripts/install.ps1`；手动安装可双击 `install.cmd`。默认 `-Agent auto` 使用共享 `.agents/skills`，检测到已有 Claude 配置时尝试桥接，保留同名独立安装；也可选择受支持的 Agent 或通过 `-SkillsRoot` 指定 Skill 父目录。所有入口使用相同核心引擎。自动发现取决于 Agent 的实际配置；当前对话可直接读取安装结果中的 `skill_file`。
 
 安装后只发现 [cy-charmyee](../SKILL.md)。运行主目录的 `scripts/invoke.ps1 guide` 检查 `public_skill`、`modules` 和 `entrypoint`。按用户目标读取对应指南，共用配置、工作目录和介绍状态。安装验证和宿主实际发现分别核对。
@@ -32,7 +36,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File '.\scripts\install.ps1' 
 
 ## 登录
 
-抖音登录不是安装前置。常规获取在后台尝试公开素材并报告实际原因；普通登录按钮不能证明必须登录。只有用户明确要求登录、验证或界面排障时使用 `scripts/invoke.ps1 login`，由用户在可见的项目专用浏览器完成登录或验证码。`doctor` 只检查本地依赖和登记，不登录，也不能证明宿主实际听到了原声。实际可用性以用户选择的任务结果为准。
+抖音登录不是安装前置。常规获取在后台尝试公开素材并报告实际原因；普通登录按钮不能证明必须登录。只有用户明确要求登录、验证或界面排障时使用对应系统入口的 `login`，由用户在可见的项目专用浏览器完成登录或验证码。`doctor` 只检查本地依赖和登记，不登录，也不能证明宿主实际听到了原声。实际可用性以用户选择的任务结果为准。
 
 ## 个人知识库
 

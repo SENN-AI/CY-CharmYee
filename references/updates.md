@@ -1,6 +1,8 @@
 # 版本检查与升级细节
 
-用户要求检查、升级或排查更新时读本页。命令中的 `$dyRun` 取当前 Skill 的 `scripts/invoke.ps1`。
+Mac 源码使用 `git pull --ff-only` 更新当前分支，操作前检查本地改动，依赖变化后重跑 `./scripts/invoke.sh setup`。Release 提醒只表示有新版发布，不能判断 Git 分支进度。不要在源码目录用 `update --apply`。详见[安装指南](../INSTALL.md#macos)。
+
+以下为 Windows 安装版。命令中的 `$dyRun` 取当前 Skill 的 `scripts/invoke.ps1`。
 
 ## 版本检查与升级
 

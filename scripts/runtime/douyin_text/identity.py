@@ -13,11 +13,24 @@ def env_value(suffix: str) -> str | None:
     return os.environ.get("CY_" + suffix) or os.environ.get("DYB_" + suffix)
 
 
+ENTRYPOINT = "scripts/invoke.ps1" if os.name == "nt" else "scripts/invoke.sh"
+
+
+def venv_python(root: Path) -> Path:
+    return root / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+
+
+def app_data() -> Path:
+    if os.name == "nt":
+        return Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData/Local")
+    return Path.home() / "Library/Application Support"
+
+
 def state_root() -> Path:
     explicit = env_value("STATE_DIR")
     if explicit:
         return Path(explicit).expanduser().resolve()
-    base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData/Local")
+    base = app_data()
     current = base / SKILL_ID
     legacy = base / "dyb-douyinbrain"
     # Reuse the registration and locks in place; do not create two active states.

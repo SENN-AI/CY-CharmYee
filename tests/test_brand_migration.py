@@ -14,9 +14,11 @@ from douyin_text.identity import env_value, state_root
 
 class NamingCompatibilityTests(WorkspaceCase):
     def test_old_environment_and_registered_state_are_reused_but_new_overrides_win(self):
-        with patch.dict(os.environ, {'LOCALAPPDATA': str(self.parent), 'DYB_WORKSPACE': str(self.root)}, clear=True):
-            old = self.parent / 'dyb-douyinbrain'
-            old.mkdir()
+        with patch.dict(os.environ, {'LOCALAPPDATA': str(self.parent), 'HOME': str(self.parent),
+                                     'DYB_WORKSPACE': str(self.root)}, clear=True):
+            base = self.parent if os.name == 'nt' else self.parent / 'Library/Application Support'
+            old = base / 'dyb-douyinbrain'
+            old.mkdir(parents=True)
             (old / 'settings.json').write_text('{}')
             self.assertEqual(old, state_root())
             self.assertEqual(str(self.root), env_value('WORKSPACE'))

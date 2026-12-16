@@ -113,7 +113,7 @@ def error_result(exc: Exception, command: str = '') -> dict:
     if isinstance(exc, acquisition.AcquisitionError):
         result.update(reason=exc.code, stage='acquisition')
     if isinstance(exc, UsageError):
-        message = (f'命令参数不正确。可运行 {command or "scripts/invoke.ps1"} --help '
+        message = (f'命令参数不正确。可运行 {command or identity.ENTRYPOINT} --help '
                    '核对用法，再按提示重试。')
     elif isinstance(exc, FileNotFoundError):
         message = '没有找到所需文件，请核对输入路径或任务编号后重试。'

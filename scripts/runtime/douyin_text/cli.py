@@ -9,6 +9,7 @@ from pathlib import Path
 from . import media, vault, workflow, content, setup, review
 from . import creator_cli, onboarding, work, continuation, personal_vault_cli, subtitles, lexicon
 from . import quick, messages, selftest, search, decisions, proof, astra
+from .identity import ENTRYPOINT
 from .common import ROOT, RESOURCE_ROOT, SKILL_ROOT, config
 
 
@@ -16,7 +17,13 @@ def doctor() -> dict:
     checks = {name: bool(shutil.which(name)) for name in ("ffmpeg", "ffprobe")}
     checks["playwright"] = importlib.util.find_spec("playwright") is not None
     checks["yt_dlp"] = importlib.util.find_spec("yt_dlp") is not None
-    checks["chromium"] = bool(list((ROOT / ".local/browsers").glob("chromium-*/chrome-win*/chrome.exe")))
+    checks["chromium"] = False
+    if checks["playwright"] and (ROOT / ".local/browsers").is_dir():
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as driver:
+            executable = Path(driver.chromium.executable_path)
+            checks["chromium"] = executable.is_file() and executable.resolve().is_relative_to(
+                (ROOT / ".local/browsers").resolve())
     cfg = config()
     from export_sync import inspect
     installation = inspect(ROOT, SKILL_ROOT)
@@ -26,7 +33,7 @@ def doctor() -> dict:
             "installation": installation, "transcription": "current_host",
             "login_status": "not_checked_by_doctor", "vault_root": cfg.get("vault_root"),
             "native_vault_entry_present": bool(assistant and (assistant / "scripts/vault.py").is_file()),
-            "entrypoint": str(SKILL_ROOT / "scripts/invoke.ps1"), "runtime_python": sys.executable,
+            "entrypoint": str(SKILL_ROOT / ENTRYPOINT), "runtime_python": sys.executable,
             "execution_route": {"mode": "bundled_local_engine",
                                 "single_video": "listen", "asr_provider": "current_host",
                                 "external_speech_service": False,

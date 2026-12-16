@@ -1,6 +1,6 @@
 # 参与贡献
 
-欢迎提交问题、文档修正和代码改进。提出问题时请说明 Windows 版本、安装方式、使用的 Agent、操作步骤、预期结果、实际结果，以及去除敏感信息后的错误阶段。请不要上传 API Key、Cookie、验证码、私人音视频或完整浏览器配置。
+欢迎提交问题、文档修正和代码改进。提出问题时请说明操作系统和版本、安装方式、使用的 Agent、操作步骤、预期结果、实际结果，以及去除敏感信息后的错误阶段。请不要上传 API Key、Cookie、验证码、私人音视频或完整浏览器配置。
 
 本项目的入口和事实来源见 [SOURCE_OF_TRUTH.md](SOURCE_OF_TRUTH.md)。改动 Skill 时，请同时核对它引用的运行指南；改动安装器、下载或语音流程时，请更新受影响的中文用户说明，保留已有数据与配置。
 
@@ -8,10 +8,12 @@
 
 ## 本地检查
 
-在 Windows 的 Python 环境中，从仓库根目录运行：
+macOS 按[安装指南](INSTALL.md#macos)准备源码环境，使用 `./scripts/invoke.sh test`，无需激活虚拟环境。Windows 可直接用源码 `scripts/invoke.ps1 --workspace <独立工作区> doctor` 调试当前代码，工作区先由安装器准备。两端也可在装好锁定依赖的 Python 3.12 环境下从仓库根目录运行以下检查。
 
 ```powershell
 python -B -X utf8 -m unittest discover -s tests
+python -B -X utf8 scripts/package.py --manifest-only
+python -B -X utf8 scripts/check_release.py
 ```
 
 测试结果以实际输出为准。涉及安装或设备兼容性时，还应在隔离目录检查对应行为；本地依赖检查不能代替真实抖音下载、原声听取或各 Agent 会话验证。实际听音验证仅使用已授权的素材。

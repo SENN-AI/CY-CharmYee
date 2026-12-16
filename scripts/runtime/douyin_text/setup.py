@@ -5,7 +5,7 @@ from pathlib import Path
 from .common import ROOT, SKILL_ROOT, config, now, write_json
 from .content import immutable
 from . import onboarding, workspace
-from .identity import state_root
+from .identity import ENTRYPOINT, state_root
 
 
 def settings_path() -> Path:
@@ -22,7 +22,7 @@ def workspace_entry(root: Path) -> Path:
     block = "\n".join([
         start, "## cy-charmyee 执行入口", "",
         f"抖音链接、分享文案、本地音视频和文稿任务先读 [cy-charmyee](<{(SKILL_ROOT / 'SKILL.md').as_posix()}>)，具体命令见同 Skill 的 references/runtime.md。",
-        f"命令入口：`{(SKILL_ROOT / 'scripts/invoke.ps1').as_posix()}`；工作目录：`{root.as_posix()}`。",
+        f"命令入口：`{(SKILL_ROOT / ENTRYPOINT).as_posix()}`；工作目录：`{root.as_posix()}`。",
         "视频和录音交给当前宿主直接听看。按 references/runtime.md 用 listen --emit 分窗转交原声，确认真实听到每段再转写。附件复用原引用。只问内容先答问题，不抄画面字幕当口述。",
         "不运行独立语音模型。批量或需要保存进度时听完用 attach 登记。已有稿用 --text，续办用 --task。没有真实时码不承诺精确字幕。",
         "常规获取与抽帧在后台执行，不调用 Computer Use，不自行打开可见浏览器；失败仅报告实际原因。只有用户明确要求登录、验证或界面排障时才打开对应窗口。",
@@ -85,7 +85,7 @@ def initialize(root: Path = ROOT, *, vault: Path | None = None, create_vault: bo
     layout = workspace.initialize(root)
     if register:
         write_json(settings_path(), {"workspace": str(root), "skill_root": str(SKILL_ROOT),
-                                    "entrypoint": str(SKILL_ROOT / "scripts/invoke.ps1"),
+                                    "entrypoint": str(SKILL_ROOT / ENTRYPOINT),
                                     "workspace_entry": str(entry), "updated_at": now()})
         from . import personal_vault
         previous = personal_vault.state(root)

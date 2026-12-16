@@ -862,7 +862,11 @@ def _atomic_new(path: Path, data: bytes, migration_id: str) -> None:
             os.fsync(handle.fileno())
         if _sha(temporary.read_bytes()) != _sha(data):
             raise ValueError("临时写入读回校验失败：" + str(path))
-        os.rename(temporary, path)  # refuses an existing destination on Windows
+        # POSIX rename replaces an existing file. Link the verified inode exclusively instead.
+        if os.name == "nt":
+            os.rename(temporary, path)
+        else:
+            os.link(temporary, path)
     finally:
         if temporary.exists():
             temporary.unlink()

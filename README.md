@@ -72,9 +72,21 @@
 
 ## 安装
 
-需要 Windows、网络和能操作本地文件、终端的 Agent。听写需要宿主支持声音输入。仅安装 Skill 不会给纯文字宿主增加听音能力。
+需要 Windows 或 macOS、网络和能操作本地文件、终端的 Agent。听写需要宿主支持声音输入。仅安装 Skill 不会给纯文字宿主增加听音能力。
 
-### 方式一：交给 Agent
+### 在 Mac 上运行与开发
+
+从包含 Mac 入口的 Git 分支检出源码，在仓库根目录执行以下命令。已有 Python 3.12、FFmpeg 和 ffprobe 时跳过第一行。
+
+```sh
+brew install python@3.12 ffmpeg
+./scripts/invoke.sh setup --link
+./scripts/invoke.sh doctor
+```
+
+开发时直接改这份源码。`./scripts/invoke.sh test` 运行测试。首次配置、工作区选择和换机拉取见 [macOS 指南](INSTALL.md#macos)。
+
+### Windows 方式一：交给 Agent
 
 把下面这段发给 Agent。它可以从[官方 Release](https://github.com/SENN-AI/CY-CharmYee/releases/latest)获取承意安装包，也可以使用你提供的源码目录：
 
@@ -82,7 +94,7 @@
 请在我的 Windows 电脑安装并启用承意 CY-CharmYee（Skill ID：cy-charmyee）。从 https://github.com/SENN-AI/CY-CharmYee/releases/latest 获取承意安装 ZIP 和对应 SHA-256，或使用我提供的源码根目录；核对 bundle.json 的 name 为 cy-charmyee。阅读 INSTALL.md，先简短介绍承意，校验安装包。新装时列出可用的 D、E、F 盘和剩余空间，等我选定再安装并配置依赖，并在当前对话加载安装后的 SKILL.md。沿用已有工作区，不另建一套任务或凭据；旧 dyb 版本首次迁移请运行新安装器。抖音登录不是安装前置；只有我明确要求登录、验证或界面排障时才打开可见的抖音浏览器。
 ```
 
-### 方式二：自己安装
+### Windows 方式二：自己安装
 
 1. 从[官方 Release](https://github.com/SENN-AI/CY-CharmYee/releases/latest)下载 `cy-charmyee-windows-v<版本>.zip` 和对应校验文件，核验 SHA-256 后解压；也可使用仓库源码根目录。1.6.0 起的包内根目录和产品 ID 均为 `cy-charmyee`，历史 `dyb-*` 包保留原名。
 2. 双击 `install.cmd`。安装器会尝试自动准备 Python、运行依赖、FFmpeg 和浏览器环境。
@@ -95,7 +107,7 @@
 
 安装参数、工作目录和状态说明见[安装指南](INSTALL.md)。
 
-### 更新已有安装
+### 更新已有 Windows 安装
 
 **从官方 1.x 升级到 2.0**　旧版更新器可能只接受更名前的仓库地址。请从[正式发行页](https://github.com/SENN-AI/CY-CharmYee/releases/latest)下载并校验新包，在原账户下运行新安装器，继续使用原工作区。依赖自动语音识别的脚本请先读[不兼容变更](docs/releases/v2.0.0.md)。
 

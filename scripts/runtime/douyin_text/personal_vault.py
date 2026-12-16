@@ -15,6 +15,7 @@ import tempfile
 import time
 from urllib.parse import quote, unquote
 
+from .identity import ENTRYPOINT
 from .common import ROOT, SKILL_ROOT, artifact_lock, config, digest, inside, now, read_json, relative, write_json
 
 RULES = ('AGENTS.md', 'SCHEMA.md', 'SOURCE_OF_TRUTH.md')
@@ -414,7 +415,7 @@ def install_hook(root, value, path):
         raise ValueError('该入口已经连接另一个知识库工作区；先核对用途，避免混用资料')
     newline = '\r\n' if '\r\n' in text else '\n'
     block = '\n'.join([HOOK_START, '## 个人知识库', owner,
-        f"日常生活、工作、学习相关任务先读 <{(SKILL_ROOT / 'references/personal-vault.md').as_posix()}>，再通过 <{(SKILL_ROOT / 'scripts/invoke.ps1').as_posix()}> --workspace '{root.as_posix()}' kb context --query '<当前任务关键词>' 获取相关资料。",
+        f"日常生活、工作、学习相关任务先读 <{(SKILL_ROOT / 'references/personal-vault.md').as_posix()}>，再通过 <{(SKILL_ROOT / ENTRYPOINT).as_posix()}> --workspace '{root.as_posix()}' kb context --query '<当前任务关键词>' 获取相关资料。",
         '命令提示有新版时，在本会话首次交付中明确告诉用户当前版本、新版及更新口令；仅有工具输出不算已提醒。同一会话不重复，新的会话仍提醒，继续完成原任务，不自动安装。',
         '明确任务先完成交付，不强制采访；再按开启范围积累明确个人信息、成果或反馈，必要时提醒其他未开始方向；暂停或拒绝的主题不催问。普通聊天不全量归档；不保存、暂停和目标库现行规则优先。',
         '个人档案只记录用户明确事实或纠正；第三方经历不能当成用户背景。该指令由 Agent 在对话中执行，不是后台事件服务。', HOOK_END]).replace('\n', newline)
