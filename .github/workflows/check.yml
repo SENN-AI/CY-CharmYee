@@ -75,9 +75,7 @@ jobs:
           HOMEBREW_NO_AUTO_UPDATE: '1'
         run: |
           if ! command -v ffmpeg || ! command -v ffprobe; then brew install ffmpeg; fi
-          echo "CY_STATE_DIR=$RUNNER_TEMP/cy-state" >> "$GITHUB_ENV"
-          echo "CY_MODEL_DIR=$RUNNER_TEMP/cy-models" >> "$GITHUB_ENV"
-          echo "CY_UPDATE_CHECK=0" >> "$GITHUB_ENV"
+          echo "CY_STATE_DIR=$RUNNER_TEMP/cy-mac/state" >> "$GITHUB_ENV"
       - name: Validate source and checked-in manifest
         run: python -B -X utf8 scripts/check_release.py
       - name: Set up a linked checkout and verify media, browser and text delivery

@@ -163,8 +163,11 @@ class SelftestTests(unittest.TestCase):
             for row in rows:
                 self.assertGreaterEqual(row['elapsed_seconds'], 0)
                 self.assertIsNotNone(datetime.fromisoformat(row['checked_at']).tzinfo)
+        # A canonical macOS temporary directory starts with /private/var. Check the
+        # entire workspace field separately, then scan all diagnostic data verbatim.
+        self.assertEqual(str(self.root), result.pop('workspace'))
         serialized = json.dumps(read_json(self.results), ensure_ascii=False) + json.dumps(result, ensure_ascii=False)
-        for forbidden in ('Cookie', 'cookies', '私有账号信息', 'private', 'token=secret', MEDIA, URL):
+        for forbidden in ('Cookie', 'cookies', '私有账号信息', 'private', 'token=secret', MEDIA, URL, OTHER):
             self.assertNotIn(forbidden, serialized)
         self.assertEqual(1, result['tell_user'].count(messages.ACQUISITION_FALLBACK))
 

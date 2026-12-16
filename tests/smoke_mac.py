@@ -7,9 +7,8 @@ import subprocess
 import tempfile
 
 
-def smoke():
+def smoke(sandbox):
     root = Path(__file__).resolve().parents[1]
-    sandbox = Path(tempfile.mkdtemp(prefix="cy-mac-")).resolve()
     workspace = sandbox / "工作区 with spaces"
     skills = sandbox / "skills"
     link = skills / "cy-charmyee"
@@ -67,16 +66,19 @@ with sync_playwright() as driver:
     clip = run("listen", video, "--emit")
     assert clip["status"] == "audio_ready" and base64.b64decode(clip["audio"]["data"], validate=True)
     assert not clip["transcribed"]
+    start = workspace / "开始使用.md"
+    start.write_text("保留我的笔记", encoding="utf-8")
     setup_again = run("setup", "--link", "--skills-root", skills)
     assert setup_again["workspace"] == str(workspace) and output.is_file()
+    assert start.read_text() == "保留我的笔记"
     assert source.read_text() == "保留我的原文。"
     print("Passed linked checkout, repeat setup, offline Chromium, text delivery and audio handoff.")
-    return sandbox
 
 
 if __name__ == "__main__":
-    sandbox = smoke()
-    # Let the following test step reuse this isolated registration on the runner.
-    if os.environ.get("GITHUB_ENV"):
-        with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as stream:
-            print(f"CY_STATE_DIR={sandbox / 'state'}", file=stream)
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        # Reuse the same dependencies in the next CI step.
+        smoke(Path(os.environ["RUNNER_TEMP"]).resolve() / "cy-mac")
+    else:
+        with tempfile.TemporaryDirectory(prefix="cy-mac-") as area:
+            smoke(Path(area).resolve())

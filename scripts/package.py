@@ -12,7 +12,7 @@ import zipfile
 from release_assets import REPOSITORY_URL
 from suite_manifest import validate_routes
 
-EXCLUDED = {".venv", ".local", ".cache", "__pycache__", "runs", "outputs", ".git", ".scratch", ".trash", "tests", "dist", "exports"}
+EXCLUDED = {".DS_Store", ".venv", ".local", ".cache", "__pycache__", "runs", "outputs", ".git", ".scratch", ".trash", "tests", "dist", "exports"}
 SUFFIXES = {".md", ".py", ".ps1", ".sh", ".cmd", ".txt", ".yaml", ".html", ".png", ".svg", ".json"}
 ROOT_FILES = {"SKILL.md", "INSTALL.md", "README.md", "LICENSE", "VERSION",
               "THIRD_PARTY_NOTICES.md", "CHANGELOG.md", "SECURITY.md", "SOURCE_OF_TRUTH.md",

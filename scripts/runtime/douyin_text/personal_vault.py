@@ -254,8 +254,8 @@ def _plain_target_path(value, target):
         raise ValueError('知识库保存文字材料；媒体和凭据留在工作区')
     vault = Path(value['vault_root'])
     destination = inside(vault, path)
-    protected = {(vault / name).resolve() for name in (*RULES, 'index.md', '使用说明.md')}
-    if path.parts[0].startswith('.') or destination in protected:
+    protected = {(vault / name).resolve().as_posix().casefold() for name in (*RULES, 'index.md', '使用说明.md')}
+    if path.parts[0].startswith('.') or destination.as_posix().casefold() in protected:
         raise ValueError('材料写入不能替换知识库规则或索引')
     return destination
 

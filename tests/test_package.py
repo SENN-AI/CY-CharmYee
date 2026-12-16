@@ -37,11 +37,15 @@ class PackageTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             copy = Path(temp) / "cy-charmyee"
             shutil.copytree(SKILL_ROOT, copy, ignore=shutil.ignore_patterns(".git", ".scratch", ".trash", "dist", "__pycache__"))
+            (copy / "references/.DS_Store").write_bytes(b"Finder metadata")
             result = load_packager().build(copy, Path(temp) / "exports", "9.9.9")
             with zipfile.ZipFile(result["zip"]) as archive:
                 names = archive.namelist()
                 manifest = json.loads(archive.read("cy-charmyee/bundle.json"))
                 self.assertEqual(['cy-charmyee/SKILL.md'], [n for n in names if Path(n).name.lower() == 'skill.md'])
+                self.assertNotIn('cy-charmyee/references/.DS_Store', names)
+                self.assertIn('cy-charmyee/scripts/invoke.sh', names)
+                self.assertIn('cy-charmyee/scripts/mac.py', names)
                 self.assertNotIn('skill_suite', manifest, 'v2.0 treats this field as mandatory sibling entrypoints')
                 routes = json.loads(archive.read('cy-charmyee/assets/skill-suite.json'))
                 self.assertEqual(routes, manifest['skill_routes'])
