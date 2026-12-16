@@ -41,6 +41,13 @@ class PackageTests(unittest.TestCase):
             with zipfile.ZipFile(result["zip"]) as archive:
                 names = archive.namelist()
                 manifest = json.loads(archive.read("cy-charmyee/bundle.json"))
+                self.assertEqual(['cy-charmyee/SKILL.md'], [n for n in names if Path(n).name.lower() == 'skill.md'])
+                self.assertNotIn('skill_suite', manifest, 'v2.0 treats this field as mandatory sibling entrypoints')
+                routes = json.loads(archive.read('cy-charmyee/assets/skill-suite.json'))
+                self.assertEqual(routes, manifest['skill_routes'])
+                self.assertEqual(6, len(routes['members']))
+                for route in routes['members']:
+                    self.assertIn('cy-charmyee/' + route['source'], names)
                 retired = {'asr.py', 'credentials.py', 'credential_dialog.py', 'local_asr.py',
                            'local_asr_worker.py', 'models.json', 'silero_vad.onnx', '配置豆包.cmd', '配置豆包旧版.cmd'}
                 self.assertFalse({Path(k).name for k in names} & retired)
@@ -52,3 +59,16 @@ class PackageTests(unittest.TestCase):
         self.assertNotIn('assets/silero_vad.onnx', manifest['file_sha256'])
         self.assertFalse([name for name in names if name.startswith("cy-charmyee/tests/")])
         self.assertFalse([name for name in manifest["file_sha256"] if name.startswith("tests/")])
+
+    def test_multiple_discovery_files_and_broken_module_routes_cannot_ship(self):
+        package = load_packager()
+        files = package.collect(SKILL_ROOT)
+        for extra in ('skills/cy-analyze/SKILL.md', 'references/skill.md'):
+            with self.subTest(extra=extra), self.assertRaisesRegex(ValueError, 'Only cy-charmyee'):
+                package.make_manifest(SKILL_ROOT, '2.0.0', {**files, extra: b'duplicate'})
+        catalog = 'assets/skill-suite.json'
+        for change in ({'name': 'cy-write'}, {'source': 'references/missing.md'}, {'source': '../SKILL.md'}):
+            routes = json.loads(files[catalog])
+            routes['members'][0].update(change)
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                package.make_manifest(SKILL_ROOT, '2.0.0', {**files, catalog: json.dumps(routes).encode()})

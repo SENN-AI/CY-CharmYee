@@ -6,7 +6,7 @@
 
 使用仓库源码根目录或 Release 安装 ZIP，按 [INSTALL.md](../INSTALL.md) 运行 `scripts/install.ps1`；手动安装可双击 `install.cmd`。默认 `-Agent auto` 使用共享 `.agents/skills`，检测到已有 Claude 配置时尝试桥接，保留同名独立安装；也可选择受支持的 Agent 或通过 `-SkillsRoot` 指定 Skill 父目录。所有入口使用相同核心引擎。自动发现取决于 Agent 的实际配置；当前对话可直接读取安装结果中的 `skill_file`。
 
-本源码为一次安装的套件：源码和安装包中的子 Skill 位于 `skills/`，安装后与总入口各有同级目录；总入口不保留嵌套的子入口，以避免递归发现时重复显示，共用清单负责一致性校验。各入口共享配置、工作目录、介绍状态和更新。子入口先调用自身 `guide` 取得共享位置，不根据安装或源码目录猜路径。具体路由与失败处理见[套件规则](suite.md)，安装和真实宿主发现情况以实际结果为准。
+安装后只发现 [cy-charmyee](../SKILL.md)。运行主目录的 `scripts/invoke.ps1 guide` 检查 `public_skill`、`modules` 和 `entrypoint`。按用户目标读取对应指南，共用配置、工作目录和介绍状态。安装验证和宿主实际发现分别核对。
 
 安装准备 Python、虚拟环境、FFmpeg、Chromium 及获取工具。听写交给宿主，无需配置语音服务。
 
@@ -16,7 +16,7 @@
 
 新安装的非秘密位置设置在 `%LOCALAPPDATA%/cy-charmyee/settings.json`；已有旧品牌登记时可继续使用 `%LOCALAPPDATA%/dyb-douyinbrain`。实际状态目录由安装回执及 `CY_STATE_DIR`（兼容 `DYB_STATE_DIR`）确定，结果见同目录 `install-result.json`。程序与工作数据分开，换电脑时重新安装并配置，不沿用其他电脑的登录状态或凭据。
 
-同一 Windows 用户从 `dyb-douyinbrain` / `douyin-brain` 迁移时，安装器发现单套旧设置后沿用原 workspace 和任务，保留旧凭据，备份原配置与旧 Skill，保留旧主入口和已确认归属的子入口。发现多个不同 workspace 时返回 `needs_workspace_choice` 与候选项：向用户展示并询问一次，再用所选 `-Workspace` 重跑；不要自动合并数据。首次迁移与命名对照见[品牌迁移](brand-migration.md)，操作见 [INSTALL.md](../INSTALL.md#从旧名称迁移)。
+同一 Windows 用户从 `dyb-douyinbrain` / `douyin-brain` 迁移时，安装器发现单套旧设置后沿用原 workspace 和任务，保留旧凭据，备份原配置与旧 Skill，为旧主入口和已确认归属的子脚本保留转发。发现多个不同 workspace 时返回 `needs_workspace_choice` 与候选项：向用户展示并询问一次，再用所选 `-Workspace` 重跑；不要自动合并数据。首次迁移与命名对照见[品牌迁移](brand-migration.md)，操作见 [INSTALL.md](../INSTALL.md#从旧名称迁移)。
 
 ## 指定工作目录或知识库
 
@@ -36,7 +36,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File '.\scripts\install.ps1' 
 
 ## 个人知识库
 
-可选的 cy-vault 提供对话建档、模块增配与正常任务中的主动积累，见[个人知识库指南](personal-vault.md)。安装本身不启用收录；开启时选定工作区或当前 Agent 范围，沿用已有权威档案，创建新的轻量库才使用模板。
+可选的个人知识库 提供对话建档、模块增配与正常任务中的主动积累，见[个人知识库指南](personal-vault.md)。安装本身不启用收录；开启时选定工作区或当前 Agent 范围，沿用已有权威档案，创建新的轻量库才使用模板。
 
 ## 知识库入口
 

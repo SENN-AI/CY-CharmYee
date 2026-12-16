@@ -27,7 +27,7 @@ def workspace_entry(root: Path) -> Path:
         "不运行独立语音模型。批量或需要保存进度时听完用 attach 登记。已有稿用 --text，续办用 --task。没有真实时码不承诺精确字幕。",
         "常规获取与抽帧在后台执行，不调用 Computer Use，不自行打开可见浏览器；失败仅报告实际原因。只有用户明确要求登录、验证或界面排障时才打开对应窗口。",
         "只有页面明确要求时提示登录或验证，不把缺少数据一律归为登录。已有文字稿直接处理。",
-        "只有素材或目标不清楚时问用途，明确任务直接执行；入库遵循明确指令或已通过 cy-vault 开启的自动积累范围；任务开始与交付时按 references/personal-vault.md 核对状态。", end,
+        "只有素材或目标不清楚时问用途，明确任务直接执行；入库遵循明确指令或已通过承意个人知识库开启的自动积累范围；任务开始与交付时按 references/personal-vault.md 核对状态。", end,
     ]).replace("\n", newline)
     legacy_start, legacy_end = "<!-- dyb-douyinbrain:execution:start -->", "<!-- dyb-douyinbrain:execution:end -->"
     found_start, found_end = (start, end) if start in body else (legacy_start, legacy_end)

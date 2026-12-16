@@ -24,7 +24,7 @@ Agent 可使用已取得的 Release ZIP 或源码根目录；解压后找到同�
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File '.\scripts\install.ps1'
 ```
 
-套件一次安装总入口和六个子 Skill：源码及安装包将子 Skill 放在 `skills/`；安装后六个子 Skill 与总入口是同级独立目录，总入口内不保留嵌套的子入口，避免递归发现时重复显示。共用清单核对各入口的一致性。它们共用一套工作目录、配置与更新，不需逐个安装或配置；实际安装结果和自动发现情况须按本机及宿主验证。[套件说明](references/suite.md)列出名称和路由，单个子入口通过自己的 `guide` 定位共用运行时。
+新装只注册 `cy-charmyee`。转写、分析、下载、改写、归档和个人知识库由[主入口](SKILL.md)按需选择。运行 `scripts/invoke.ps1 guide` 可检查六份内部指南。升级时，已确认归属的旧入口先备份，再保留脚本转发。`suite_members` 只列公开入口，`script_bridges` 列出原有的承意子脚本目录。旧任务和已有授权范围不变。宿主仍显示旧列表时刷新技能或重启宿主，并检查是否另装了其他副本。
 
 ## 宿主与模型选择
 
@@ -69,7 +69,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File '.\scripts\install.ps1' 
 
 **旧品牌各版本均需运行一次新安装器，包括已具备更新功能的 1.1.0–1.5.0。** 从承意 1.6.0 包或对应源码根目录执行上方安装命令；保持同一 Windows 用户，沿用自定义的 `-Agent`、`-SkillsRoot` 等参数。已有单套登记无需重新传 `-Workspace` 或 `-StateDirectory`；使用过自定义状态位置的继续传原位置。不要先删除旧安装或工作区。
 
-安装器会发现 `dyb-douyinbrain` 或更早的 `douyin-brain` 登记，沿用原工作目录及其中的凭据和任务，备份原配置与旧 Skill，并将已确认归属的旧主入口和 `dyb-*` 子入口转为兼容入口。保留旧凭据，不再读取或要求配置语音密钥。
+安装器会发现 `dyb-douyinbrain` 或更早的 `douyin-brain` 登记，沿用原工作目录及其中的凭据和任务，备份原配置与旧 Skill，并将已确认归属的旧主入口和 `dyb-*` 子入口转为仅供旧脚本使用的转发目录。保留旧凭据，不再读取或要求配置语音密钥。
 
 新安装的状态目录为 `%LOCALAPPDATA%\cy-charmyee`；已有 `%LOCALAPPDATA%\dyb-douyinbrain\settings.json` 且没有新登记时沿用旧状态目录。`CY_*` 环境变量优先，旧 `DYB_*` 继续可用。用户工作目录、知识库目录和历史任务 ID 不因改名搬动。旧版更新器校验固定的产品 ID 和 ZIP 名称，首次跨品牌迁移由 Agent 运行新安装器；之后通过承意的 `update --apply` 更新。
 

@@ -35,6 +35,7 @@ class InstallerTests(unittest.TestCase):
             self.assertEqual(0, process.returncode, process.stderr.decode('utf-8', 'replace') + process.stdout.decode('utf-8', 'replace')[-2500:])
             result = json.loads(process.stdout)
             self.assertTrue(result['workspace_preserved_in_place'])
+            self.assertFalse((old / 'SKILL.md').exists())
             self.assertEqual(b'synthetic-encrypted-fixture-not-a-key', (workspace / '.local/doubao.dpapi').read_bytes())
             self.assertEqual(b'{"history":"unchanged"}', (workspace / 'runs/prior/task.json').read_bytes())
             self.assertEqual('original legacy instructions', (Path(result['backup']) / 'SKILL.md').read_text())

@@ -61,16 +61,20 @@ if (-not $delivered.delivery.file.StartsWith('我的成果/转写文稿/') -or
 $output = Join-Path $delivered.workspace $delivered.delivery.file
 if (-not (Test-Path -LiteralPath $output)) { throw 'Delivery file is missing.' }
 if (Get-ChildItem -LiteralPath $sandbox -Filter '*.dpapi' -File -Recurse) { throw 'Unexpected credentials were created.' }
-$child = Join-Path $skills 'cy-transcribe\scripts\invoke.ps1'
-$infoText = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $child guide
-if ($LASTEXITCODE -ne 0) { throw 'Child discovery failed.' }
+$discovered = @(Get-ChildItem -LiteralPath $skills -Filter SKILL.md -File -Recurse -Force)
+if ($discovered.Count -ne 1 -or $discovered[0].FullName -ne $result.skill_file) { throw 'Expected only cy-charmyee.' }
+$infoText = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $entry guide
+if ($LASTEXITCODE -ne 0) { throw 'Routing guide failed.' }
 $info = ($infoText -join "`n") | ConvertFrom-Json
-if (-not (Test-Path -LiteralPath $info.references.suite)) { throw 'Child guide is not accessible.' }
+if ($info.skill -ne 'cy-charmyee' -or -not (Test-Path -LiteralPath $info.references.suite)) { throw 'Main guide is not accessible.' }
+foreach ($name in @('cy-transcribe','cy-analyze','cy-download','cy-write','cy-knowledge','cy-vault')) {
+    if (-not (Test-Path -LiteralPath $info.modules.$name -PathType Leaf)) { throw "Missing route $name" }
+}
 $sampleHash = (Get-FileHash -LiteralPath $sample).Hash
 $clip = Join-Path $sandbox 'direct sample.mp4'
 & ffmpeg -nostdin -v error -f lavfi -i color=c=blue:s=80x60:d=1 -f lavfi -i sine=duration=0.5 -c:v mpeg4 $clip
 if ($LASTEXITCODE -ne 0) { throw 'Video fixture creation failed.' }
-$directText = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $child direct $clip --cached-only
+$directText = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $entry direct $clip --cached-only
 if ($LASTEXITCODE -ne 0) { throw 'Direct video check failed.' }
 $direct = ($directText -join "`n") | ConvertFrom-Json
 if ($direct.status -ne 'video_ready' -or $direct.file -ne $clip -or -not $direct.has_audio -or
@@ -84,8 +88,8 @@ if ($heard.status -ne 'audio_ready' -or $heard.transcribed -or $heard.audio.mime
     [Convert]::FromBase64String($heard.audio.data).Length -lt 500 -or $heard.end -le 0) {
     throw 'Host audio packet incomplete.'
 }
-$preparedText = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $child prepare --astra --text $sample --no-save
-if ($LASTEXITCODE -ne 0) { throw 'Preparation through cy-transcribe failed.' }
+$preparedText = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $entry prepare --astra --text $sample --no-save
+if ($LASTEXITCODE -ne 0) { throw 'Preparation through cy-charmyee failed.' }
 $prepared = ($preparedText -join "`n") | ConvertFrom-Json
 if (-not $prepared.first -or $prepared.agent.baseline -ne 'gpt-6.3-astra' -or $prepared.items[0].suspects) { throw 'Independent pass missing or hints disclosed.' }
 $firstPath = Join-Path $prepared.workspace $prepared.first
@@ -93,7 +97,7 @@ $first = Get-Content -LiteralPath $firstPath -Raw -Encoding UTF8 | ConvertFrom-J
 if ($prepared.items[0].text.TrimEnd() -ne [IO.File]::ReadAllText($sample).TrimEnd()) { throw 'Missing input.' }
 $first.items[0].read = $true
 [IO.File]::WriteAllText($firstPath, ($first | ConvertTo-Json -Depth 20), [Text.UTF8Encoding]::new($false))
-$checkText = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $child crosscheck $prepared.id --file $prepared.first
+$checkText = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $entry crosscheck $prepared.id --file $prepared.first
 if ($LASTEXITCODE -ne 0) { throw 'Cross-check failed.' }
 $prepared = ($checkText -join "`n") | ConvertFrom-Json
 if (-not $prepared.form -or $prepared.review_completed) { throw 'Preparation claimed a review.' }
@@ -117,4 +121,4 @@ if (-not $finish.review_completed -or $finish.summary[0].changes -ne 1 -or $fini
     [IO.File]::ReadAllText($proofOutput).TrimEnd() -ne ('1.' + $before.TrimEnd('.') + '!')) {
     throw 'Proof receipt or delivered text mismatch.'
 }
-[ordered]@{status='passed';sandbox=$sandbox;local_entry_verified=$true;text_delivery_verified=$true;direct_video_verified=$true;audio_packet_verified=$true;live_asr_requests=0;output=$output;proof_delivery=$proofOutput;checks=$finish.checks.file} | ConvertTo-Json
+[ordered]@{status='passed';single_entry_verified=$true;sandbox=$sandbox;local_entry_verified=$true;text_delivery_verified=$true;direct_video_verified=$true;audio_packet_verified=$true;live_asr_requests=0;output=$output;proof_delivery=$proofOutput;checks=$finish.checks.file} | ConvertTo-Json

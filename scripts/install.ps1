@@ -60,7 +60,8 @@ function Save-InstallResult([hashtable]$Value, [switch]$Quiet) {
     if ($suiteTransaction) {
         $Value.suite_transaction = $suiteTransaction.journal
         $Value.suite_verified = $suiteVerified
-        $Value.suite_members = @($suiteTransaction.entries | ForEach-Object {
+        $Value.script_bridges = @($suiteTransaction.entries | Where-Object bridge | ForEach-Object { $_.target })
+        $Value.suite_members = @($suiteTransaction.entries | Where-Object { -not $_.bridge } | ForEach-Object {
             @{name=$_.name;skill_file=(Join-Path $_.target 'SKILL.md');version=$suiteTransaction.version}
         })
     }
@@ -204,10 +205,7 @@ try {
     if ($SkipDependencies) {
         Register-CyLegacyAliases $migration $targetRoot $stateRoot
         Complete-CySuiteInstall $suiteTransaction
-        foreach ($entry in $suiteTransaction.entries) {
-            $link = Register-CyClaudeLink $entry.target $Agent $explicitSkillsRoot
-            if ($entry.name -eq 'cy-charmyee') { $discoveryLink = $link }
-        }
+        $discoveryLink = Register-CyClaudeLink $targetRoot $Agent $explicitSkillsRoot
         Save-InstallResult @{status='dependencies_pending';stage=$stage;skill=$targetRoot;version=$manifest.version;workspace=$Workspace;vault_root=$doctor.vault_root;checks=$doctor.checks;test_mode=$true;backup=$backupPath}
         exit 0
     }
@@ -227,10 +225,7 @@ try {
     $stage = 'legacy_aliases'
     Register-CyLegacyAliases $migration $targetRoot $stateRoot
     Complete-CySuiteInstall $suiteTransaction
-    foreach ($entry in $suiteTransaction.entries) {
-        $link = Register-CyClaudeLink $entry.target $Agent $explicitSkillsRoot
-        if ($entry.name -eq 'cy-charmyee') { $discoveryLink = $link }
-    }
+    $discoveryLink = Register-CyClaudeLink $targetRoot $Agent $explicitSkillsRoot
     Save-InstallResult @{status=$status;stage='complete';skill=$targetRoot;version=$manifest.version;workspace=$Workspace;vault_root=$doctor.vault_root;checks=$doctor.checks;backup=$backupPath;live_asr_requests=0}
 } catch {
     $failureMessage = $_.Exception.Message

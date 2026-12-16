@@ -92,7 +92,8 @@ class BrandInstallTests(unittest.TestCase):
         source = self.source('1.6.0')
         for attempt in range(2):
             result = self.install(source)
-            self.assertEqual(6, len(result['migration']['aliases']))
+            self.assertEqual(6 if attempt == 0 else 0, len(result['migration']['aliases']))
+            self.assertEqual([self.skills / 'cy-charmyee/SKILL.md'], list(self.skills.rglob('SKILL.md')))
             for name in names[1:]:
                 shown = self.invoke(name, 'guide')
                 self.assertEqual(name.replace('dyb-', 'cy-'), shown['skill'])
@@ -103,6 +104,16 @@ class BrandInstallTests(unittest.TestCase):
         self.assertIn('User rules', body)
         self.assertNotIn('dyb-douyinbrain:execution', body)
         self.assertEqual(1, body.count('<!-- cy-charmyee:execution:start -->'))
+
+    def test_same_named_unregistered_legacy_skill_is_not_adopted(self):
+        self.legacy()
+        unrelated = self.skills / 'douyin-brain/SKILL.md'
+        unrelated.parent.mkdir()
+        unrelated.write_text('independent project')
+        receipt = self.install(self.source('2.0.0'))
+        self.assertEqual('independent project', unrelated.read_text())
+        self.assertNotIn(str(unrelated.parent), [row['path'] for row in receipt['migration']['aliases']])
+        self.assertFalse((unrelated.parent / '.cy-compat.json').exists())
 
     def test_locked_late_legacy_alias_restores_earlier_aliases_and_registration(self):
         self.legacy()

@@ -1,15 +1,7 @@
 ﻿# Transactional program installation. Workspace files are never moved by this module.
 function Resolve-CyPayloadFile([string]$Root, [string]$Name) {
-    # Archives/source hold child templates under skills/. Installed suites keep only sibling entries.
     $file = [IO.Path]::GetFullPath((Join-Path $Root $Name))
     if (-not $file.StartsWith([IO.Path]::GetFullPath($Root).TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) { throw '程序文件路径超出来源目录。' }
-    if (Test-Path -LiteralPath $file -PathType Leaf) { return $file }
-    if ((Test-Path -LiteralPath (Join-Path $Root '.cy-suite.json')) -and $Name -match '^skills/(cy-[a-z][a-z0-9-]*)/(.+)$') {
-        $memberRoot = [IO.Path]::GetFullPath((Join-Path (Split-Path -Parent $Root) $Matches[1]))
-        $memberFile = [IO.Path]::GetFullPath((Join-Path $memberRoot $Matches[2]))
-        if (-not $memberFile.StartsWith($memberRoot.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) { throw '子 Skill 文件路径超出目录。' }
-        return $memberFile
-    }
     return $file
 }
 
@@ -83,20 +75,25 @@ function Start-CySuiteInstall([string]$Source, [string]$Target, [string]$StateRo
     $stage = Join-Path $StateRoot ('suite-staging/' + $id)
     $trash = [IO.Path]::GetFullPath((Join-Path (Split-Path -Parent $skillsRoot) '.trash'))
     $stamp = (Get-Date -Format 'yyyy-MM-dd') + '_' + $id.Substring(0,8)
-    $mainFiles = @($Manifest.file_sha256.PSObject.Properties.Name | Where-Object { -not ($Manifest.skill_suite -and $_.StartsWith('skills/')) })
-    $specs = @(@{name='cy-charmyee';source='';files=$mainFiles + @('bundle.json')})
-    if ($Manifest.skill_suite) {
-        if ($Manifest.skill_suite.schema -ne 1 -or $Manifest.skill_suite.product -ne 'cy-charmyee') { throw '不支持的套件清单。' }
-        $seen = @('cy-charmyee')
-        foreach ($member in $Manifest.skill_suite.members) {
-            if ($member.name -notmatch '^cy-[a-z][a-z0-9-]*$' -or $member.name -in $seen -or $member.source -ne ('skills/' + $member.name)) { throw '子 Skill 名称或来源无效。' }
-            $prefix = $member.source + '/'
-            $files = @($Manifest.file_sha256.PSObject.Properties.Name | Where-Object { $_.StartsWith($prefix) } | ForEach-Object { $_.Substring($prefix.Length) })
-            foreach ($required in @('SKILL.md','agents/openai.yaml','scripts/invoke.ps1')) { if ($required -notin $files) { throw '子 Skill 缺少入口文件。' } }
-            $specs += @{name=$member.name;source=$member.source;files=$files}
-            $seen += $member.name
+    $files = @($Manifest.file_sha256.PSObject.Properties.Name)
+    $routes = $Manifest.skill_routes
+    if ($Manifest.name -ne 'cy-charmyee' -or $Manifest.skill_suite -or $routes.schema -ne 2 -or
+        $routes.product -ne $Manifest.name -or 'SKILL.md' -notin $files -or
+        ($files -match '[/\\]SKILL\.md$|^skills[/\\]')) { throw '需要只有承意主入口的安装包。' }
+    $catalog = Get-Content -LiteralPath (Join-Path $Source 'assets/skill-suite.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    if (($routes | ConvertTo-Json -Depth 5 -Compress) -cne ($catalog | ConvertTo-Json -Depth 5 -Compress)) { throw '模块清单不一致。' }
+    $specs = @(@{name='cy-charmyee';files=$files + @('bundle.json')})
+    $seen = @()
+    foreach ($module in $routes.members) {
+        if ($module.name -cnotmatch '^cy-(transcribe|analyze|download|write|knowledge|vault)$' -or $module.name -in $seen -or
+            $module.source -cnotmatch '^references/[a-z-]+\.md$' -or $module.source -cnotin $files) { throw '内部模块名称或指南无效。' }
+        $seen += $module.name
+        # Only existing owners need a script bridge. New installations have one directory.
+        if (Test-Path -LiteralPath (Join-Path $skillsRoot $module.name)) {
+            $specs += @{name=$module.name;files=@()}
         }
     }
+    if ($seen.Count -ne 6) { throw '内部模块不完整。' }
     $entries = @()
     $manifestHash = Get-ContentSha256 (Join-Path $Source 'bundle.json')
     foreach ($spec in $specs) {
@@ -114,23 +111,26 @@ function Start-CySuiteInstall([string]$Source, [string]$Target, [string]$StateRo
             $marker = Get-Content -LiteralPath $markerFile -Raw -Encoding UTF8 | ConvertFrom-Json
             if ($marker.product -ne 'cy-charmyee' -or $marker.name -ne $spec.name) { throw '同名目录属于其他程序，已保留。' }
         }
-        foreach ($name in $spec.files) {
-            $logicalName = if ($spec.source) { $spec.source + '/' + $name } else { $name }
-            $from = Resolve-CyPayloadFile $Source $logicalName
-            $to = Join-Path $staged $name
-            New-Item -ItemType Directory -Path (Split-Path -Parent $to) -Force | Out-Null
-            Copy-Item -LiteralPath $from -Destination $to -Force
-            if ($name -ne 'bundle.json') {
-                $key = if ($spec.source) { $spec.source + '/' + $name } else { $name }
-                if ((Get-ContentSha256 $to) -ne $Manifest.file_sha256.$key) { throw ('暂存文件校验失败：' + $key) }
+        if ($spec.name -eq 'cy-charmyee') {
+            foreach ($name in $spec.files) {
+                $from = Resolve-CyPayloadFile $Source $name
+                $to = Join-Path $staged $name
+                New-Item -ItemType Directory -Path (Split-Path -Parent $to) -Force | Out-Null
+                Copy-Item -LiteralPath $from -Destination $to -Force
+                if ($name -ne 'bundle.json' -and (Get-ContentSha256 $to) -ne $Manifest.file_sha256.$name) { throw ('暂存文件校验失败：' + $name) }
             }
+            $markerName = '.cy-suite.json'
+        } else {
+            $entry.bridge = $true
+            if ($Workspace -eq $destination -or $Workspace.StartsWith($destination + '\', [StringComparison]::OrdinalIgnoreCase)) {
+                throw '旧子入口内存在工作区，已保留原目录。'
+            }
+            Write-CyForwarder $staged $Target $StateRoot $spec.name
+            $markerName = '.cy-member.json'
         }
-        if ($Manifest.skill_suite) {
-            $markerName = if ($spec.name -eq 'cy-charmyee') { '.cy-suite.json' } else { '.cy-member.json' }
-            [ordered]@{product='cy-charmyee';name=$spec.name;version=$Manifest.version;manifest_sha256=$manifestHash} |
-                ConvertTo-Json | Set-Content -LiteralPath (Join-Path $staged $markerName) -Encoding UTF8
-        }
-        $same = $entry.had_existing
+        [ordered]@{product='cy-charmyee';name=$spec.name;version=$Manifest.version;manifest_sha256=$manifestHash} |
+            ConvertTo-Json | Set-Content -LiteralPath (Join-Path $staged $markerName) -Encoding UTF8
+        $same = $entry.had_existing -and -not ($entry.bridge -and (Test-Path -LiteralPath (Join-Path $destination 'SKILL.md')))
         foreach ($file in Get-ChildItem -LiteralPath $staged -Recurse -File) {
             $name = $file.FullName.Substring($staged.Length).TrimStart('\')
             $current = Join-Path $destination $name
