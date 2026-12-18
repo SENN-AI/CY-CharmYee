@@ -304,8 +304,15 @@ class AdapterTests(unittest.TestCase):
 
     def test_lock_and_snapshot_link_protection(self):
         key = self.check('initialize')['plan_id']
+        # On Windows the locked byte cannot be read by a second handle, even in this process.
+        self.folder.mkdir(parents=True)
+        (self.folder / 'work.lock').write_bytes(b'0')
+        before = self.snapshot()
         with artifact_lock(self.folder):
-            self.check('blocked', operation='baseline', expected=key)
+            result = adapter.baseline(self.root, self.manifest, key)
+        self.assertEqual(result['status'], 'blocked')
+        self.assertIn('正在更新', result['reason'])
+        self.assertEqual(before, self.snapshot())
         self.assertFalse(self.current.exists())
         os.link(self.root / 'mac.md', self.root / 'hardlink.md')
         self.check('blocked')

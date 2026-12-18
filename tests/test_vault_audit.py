@@ -41,7 +41,7 @@ class GovernanceTests(unittest.TestCase):
     def command(self, *args, error=False):
         result = subprocess.run([sys.executable, '-B', SKILL_ROOT / 'scripts/brain.py', '--workspace',
                                  self.root, 'kb', *args], cwd=self.base, capture_output=True, timeout=30,
-                                env=dict(os.environ, CY_STATE_DIR=str(self.base / '状态')))
+                                env=dict(os.environ, PYTHONIOENCODING='cp1252', CY_STATE_DIR=str(self.base / '状态')))
         self.assertEqual(result.returncode, int(error), result.stderr or result.stdout[:500])
         return json.loads(result.stdout)
 

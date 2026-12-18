@@ -91,7 +91,7 @@
     "references/tasks.md": "9f43292c3cf7d193bbcc2211e372294d465efe709ae81138c5fe084a719e7098",
     "references/updates.md": "4ba8dca29281be827f51db259097aa44d9ebd890ff91f46300306ea7a33481d0",
     "references/work.md": "370bf70ec6b4f9d04018151c0118d8aee7d368a0430c39e3fa802a8391b4d56a",
-    "scripts/brain.py": "e39e64dc28aec402d67f9f763e4b2a3e5f13798cd389b5aa559f8db78c7122a8",
+    "scripts/brain.py": "63666a14e76edf8175d0483553f8f1f3186bec2ed7d72ed6fcf0d6168b10dce3",
     "scripts/check_release.py": "8227094f8878bfe9795cb7b244dfc422669900fc2b43bc27420cb319ee360ec0",
     "scripts/compare_text.py": "2e37f769eeacd64fa9f543cb046e47f326f7047765bd54d85b56384ff1eea918",
     "scripts/export_sync.py": "2334bbbfb1e91b122cea64ff920b286de19af90495bc06a7d1d9a76bdfe93a26",

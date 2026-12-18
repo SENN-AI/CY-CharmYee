@@ -85,6 +85,9 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    # Redirected JSON uses the same encoding regardless of the Windows console code page.
+    if not sys.stdout.isatty():
+        sys.stdout.reconfigure(encoding="utf-8")
     try:
         raise SystemExit(main())
     except (ValueError, RuntimeError, KeyError, OSError, argparse.ArgumentError) as exc:
