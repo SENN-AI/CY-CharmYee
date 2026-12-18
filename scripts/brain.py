@@ -59,7 +59,7 @@ def main() -> int:
     if remaining[:2] == ['decide', 'routes']:
         read_only = True
     if remaining[:1] == ['kb'] and remaining[1:2] in (
-            ['audit'], ['preview'], ['sources'], ['govern'], ['experience'], ['history'], ['sync-check'], ['sync-adapter']):
+            ['name'], ['audit'], ['preview'], ['sources'], ['govern'], ['experience'], ['history'], ['sync-check'], ['sync-adapter']):
         read_only = True
     if remaining and remaining[0] != 'init' and not read_only:
         from douyin_text.auto_index import refresh

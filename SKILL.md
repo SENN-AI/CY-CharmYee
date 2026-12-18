@@ -16,6 +16,6 @@ license: MIT
 - 问内容直接答，拆解作品或博主见[分析](references/analysis.md)。
 - 只要原片时单条用 `direct`，主页用[下载](references/creator.md#独立下载主页视频)，不听写。
 - 写稿、压缩见[口播](references/content-writing.md)，复用风格见[创作](references/creative.md)。
-- 存材料或整理主题见[归档](references/knowledge.md)。建档与范围见[个人知识库](references/personal-vault.md)，查阅见[搜索](references/search.md)，经历与复盘见[决定](references/decisions.md)。
+- 新建、收录按[命名与归档](references/knowledge.md)。建档与范围见[个人知识库](references/personal-vault.md)，查阅见[搜索](references/search.md)，经历与复盘见[决定](references/decisions.md)。
 
 涉及上次成果先[续办](references/continuation.md)。多项按依赖[组合](references/work.md)，复用同一份证据，逐项交付。只为写稿听原片无需另交逐字稿。目标清楚直接做，缺关键范围才问。安装见[安装指南](INSTALL.md)，配置见[设置](references/setup.md)，更新见[运行](references/runtime.md)。

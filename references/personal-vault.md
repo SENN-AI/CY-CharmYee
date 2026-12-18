@@ -69,14 +69,20 @@
 & $dyRun kb unskip-task '<task>' --evidence '<恢复该任务保存的实际要求>'
 ```
 
-通用清单放在工作区。`source` 是工作区内已准备的完整正文；媒体不用拷进知识库。先保留原文，改写和主题另外保存，互相引用。target 是库内相对位置，使用目标库结构。更新页面必须传实际读取时的 SHA-256，新增用 `-`；原始来源不可覆盖。
+### 通用保存清单
+
+通用清单放在工作区。`source` 是工作区内已准备的完整正文。先保留原文，改写和主题另外保存，互相引用。`target` 是库内相对位置，使用目标库结构。更新页面必须传原文件路径和实际读取时的 SHA-256，新增用 `-`。原始来源不可覆盖。
+
+新建 `knowledge` 或 `learning` 的 Markdown 页默认按[命名规则](knowledge.md#新建与收录命名)写入。目标填以 `/` 结尾的目录。原题清楚可直接用稿件首部的一级标题，或用文件项的 `title` 补缺。已知项目可填 `project`。需要归纳时由 Agent 在文件项的 `naming` 中提供 `subject` 和 `topic`，`kind` 可用 `project`、`tool`、`sop`、`method`、`auto` 或保留原题的 `preserve`。不要让用户手填清单。
+
+原题缺失或过泛且没有项目或命名提示时，程序也可读取正文开头连续两行的“项目／主题”“工具／用途”“流程／适用场景”或“问题／解决方法”字段。只整理入库副本的一级标题。用户或目标库明确指定文件名时传完整路径，按原稿字节保存。先用实际生成的路径核对互链和索引。
 
 `role` 取值：`source` 原始材料、`reviewed` 校对稿、`draft` 选题或创作文稿、`knowledge` 主题知识或分析、`learning` 学习记录。个人档案只通过 `kb answer` 维护，通用清单不能写个人事实；不要自行使用 derived 等未定义角色。
 
 ```json
 {"task":"learning-example-1","module":"learning","title":"复盘一篇材料","files":[
   {"source":"outputs/source.md","target":"学习/材料A/原文.md","role":"source","sources":["https://example.org/original"]},
-  {"source":"outputs/note.md","target":"学习/主题A.md","role":"knowledge","expected_sha256":"-","sources":["学习/材料A/原文.md"]}
+  {"source":"outputs/note.md","target":"学习/专题/","role":"knowledge","naming":{"kind":"tool","subject":"画板工具","topic":"批量导出图标"},"expected_sha256":"-","sources":["学习/材料A/原文.md"]}
 ]}
 ```
 

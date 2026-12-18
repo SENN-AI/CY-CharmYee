@@ -151,13 +151,13 @@ def save(file, prepare_only, root):
     text = '\n'.join(lines) + '\n'
     name = safe_name(title, 30) + '-' + kb.fingerprint(text)[:16] + '.md'
     source = kb.home(root) / 'creative' / folder / name
-    target = f'工作/创作研究/{folder}/{name}'
+    target = f'工作/创作研究/{folder}/'
     content.immutable(source, text.encode('utf-8'))
-    write_json(kb.home(root) / 'creative-refs' / (digest(source) + '.json'),
-               {'task': task, 'project': project, 'feedback': feedback})
-    record = kb.stage({'task': task, 'module': 'work', 'title': title, 'files': [
+    record = kb.stage({'task': task, 'module': 'work', 'title': title, 'project': project, 'files': [
         {'source': relative(root, source), 'target': target, 'role': 'knowledge',
-         'sources': [f'{task}/{key}' for key in refs]}]}, root)
+         'naming': data.get('naming'), 'sources': [f'{task}/{key}' for key in refs]}]}, root)
+    write_json(kb.home(root) / 'creative-refs' / (record['files'][0]['sha256'] + '.json'),
+               {'task': task, 'project': project, 'feedback': feedback})
     saved = record if prepare_only or record.get('reused') else kb.apply(record['id'], root)
     return {**saved, 'coverage': coverage, 'sections': list(groups)}
 

@@ -3,6 +3,7 @@ from pathlib import Path
 
 from . import personal_vault as kb
 from .common import ROOT, artifact_lock, inside, read_json
+from .knowledge_naming import KINDS, page_title
 
 
 def add_parser(sub):
@@ -11,6 +12,11 @@ def add_parser(sub):
     from . import creative
     creative.add_parser(commands)
     commands.add_parser('status')
+    name = commands.add_parser('name', help='仅生成知识页标题和 Markdown 文件名')
+    name.add_argument('--title', default='', help='材料原题')
+    name.add_argument('--kind', choices=KINDS, default='auto')
+    name.add_argument('--subject', default='', help='项目、工具、流程或问题')
+    name.add_argument('--topic', default='', help='主题、用途、场景或处理方法')
     audit = commands.add_parser('audit', help='只读检查授权知识页')
     audit.add_argument('--deep', action='store_true', help='增加相似度、状态和来源分析')
     preview = commands.add_parser('preview', help='只读生成逐页治理建议')
@@ -102,6 +108,9 @@ def add_parser(sub):
 
 def dispatch(args, root=ROOT):
     action = args.kb_command
+    if action == 'name':
+        title = page_title(args.title, {'kind': args.kind, 'subject': args.subject, 'topic': args.topic})
+        return {'title': title, 'filename': title + '.md'}
     if action == 'sync-adapter':
         from . import sync_adapter
         if args.operation == 'baseline':
