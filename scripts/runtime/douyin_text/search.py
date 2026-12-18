@@ -2,14 +2,19 @@
 from __future__ import annotations
 
 import hashlib
+import heapq
+from collections import Counter
 import json
 import math
+import os
 import re
 import sqlite3
+from contextlib import closing
 from itertools import chain
 from pathlib import Path
+from urllib.parse import unquote
 
-from . import content, creator, personal_vault, workflow
+from . import auto_index, content, creator, personal_vault, workflow
 from .common import ROOT, artifact_lock, inside, read_json
 
 KINDS = {'transcript': '机器原稿', 'reviewed': '校对稿', 'knowledge': '知识库页面'}
@@ -146,13 +151,17 @@ def _creator_candidates(record, root, kind=None):
             continue
 
 
-def _knowledge_candidates(root, connection, catalogs, scope, stamps):
-    value = personal_vault.state(root)
+def _knowledge_candidates(root, connection, catalogs, scope, stamps, value, pages):
     if not value or not value.get('vault_root'):
         return
     vault = Path(value['vault_root']).resolve()
+    if pages is not None:
+        for file, domain in sorted(pages.items()):
+            source = {'path': '/'.join(file.parts[len(vault.parts):]), 'domain': domain}
+            yield 'knowledge', source, file, [file], lambda: ''
+        return
     paths = [personal_vault.home(root) / 'state.json', vault / 'index.md']
-    yield from _cached_candidates(connection, catalogs, scope, 'knowledge-text-v3:' + str(vault), paths,
+    yield from _cached_candidates(connection, catalogs, scope, 'knowledge-text-v4:' + str(vault), paths,
                                   lambda: _indexed_candidates(value, vault), stamps)
 
 
@@ -177,7 +186,7 @@ def _indexed_candidates(value, vault):
         yield 'knowledge', {'path': relative, 'domain': domain}, file, [file], lambda: ''
 
 
-def _create(connection):
+def _create(connection, *, fulltext=True):
     connection.executescript('''
         CREATE TABLE documents (
             id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, kind TEXT NOT NULL,
@@ -190,6 +199,10 @@ def _create(connection):
             scope TEXT NOT NULL, key TEXT NOT NULL, stamp TEXT NOT NULL,
             candidates TEXT NOT NULL, PRIMARY KEY(scope, key)
         );
+    ''')
+    if not fulltext:
+        return
+    connection.executescript('''
         CREATE VIRTUAL TABLE fulltext USING fts5(searchable, content='documents',
             content_rowid='id', tokenize='trigram case_sensitive 1');
         CREATE TRIGGER documents_insert AFTER INSERT ON documents BEGIN
@@ -202,6 +215,24 @@ def _create(connection):
     connection.execute(f'PRAGMA user_version = {SCHEMA}')
 
 
+def _visible_links(body, file, pages, names, *, hidden=''):
+    # A visible navigation note may link to pages outside the enabled scope.
+    def visible(match):
+        target = unquote((match[1] or match[2]).split('#')[0].strip('<> '))
+        if not target or '://' in target:
+            return match[0]
+        if match[2]:
+            if not target.lower().endswith('.md'):
+                target += '.md'
+            if '/' not in target:
+                return match[0] if names[target] == 1 else hidden
+        path = Path(os.path.normpath(file.parent / target))
+        return match[0] if path in pages else hidden
+
+    return re.sub(r'!?\[[^\]\n]*\]\((<[^>]+>|(?:[^()\n]|\([^()\n]*\))+)\)|!?\[\[([^\]|\n]+)(?:\|[^\]\n]*)?\]\]',
+                  visible, body)
+
+
 def _sync(connection, root, kind=None):
     old = {row['key']: row for row in connection.execute(
         'SELECT id, key, stamp FROM documents WHERE (? IS NULL OR kind = ?)', (kind, kind))}
@@ -209,7 +240,13 @@ def _sync(connection, root, kind=None):
     catalogs = {row['key']: row for row in connection.execute('SELECT * FROM catalogs WHERE scope = ?', (scope,))}
     stamps = {}
     tasks = _task_candidates(root, connection, catalogs, scope, stamps, kind) if kind != 'knowledge' else ()
-    pages = _knowledge_candidates(root, connection, catalogs, scope, stamps) if kind in (None, 'knowledge') else ()
+    value = personal_vault.state(root) if kind in (None, 'knowledge') else None
+    policy = auto_index.policy_for(root, value) if value else None
+    metadata = {}
+    allowed = auto_index.permitted_pages(root, policy, metadata=metadata) if policy else None
+    names = Counter(p.name for p in allowed) if policy else None
+    visibility = personal_vault.fingerprint([policy.key, sorted(map(str, allowed))]) if policy else None
+    pages = _knowledge_candidates(root, connection, catalogs, scope, stamps, value, allowed) if value else ()
     seen = set()
     stats = {'updated': 0, 'unchanged': 0, 'removed': 0}
     for item_kind, source, file, paths, validate in chain(tasks, pages):
@@ -217,15 +254,28 @@ def _sync(connection, root, kind=None):
         key = item_kind + ':' + source_json
         previous = old.get(key)
         try:
+            custom = policy is not None and item_kind == 'knowledge'
+            if custom:
+                info = metadata[file]
+                stamps[str(file)] = (str(file), info.st_mtime_ns, info.st_size, info.st_ctime_ns, info.st_ino)
             stamp = json.dumps(_stamp(paths, stamps), ensure_ascii=False)
-            if previous and previous['stamp'] == stamp:
+            # Only pages with links need re-filtering when the visible set changes.
+            stored_stamp = json.dumps([stamp, policy.key]) if custom else stamp
+            linked_stamp = json.dumps([stamp, visibility]) if custom else stamp
+            if previous and previous['stamp'] in (stored_stamp, linked_stamp):
                 seen.add(key)
                 stats['unchanged'] += 1
                 continue
             title = validate()
-            data = file.read_bytes()
+            data = auto_index.read_stable(file, auto_index._stamp(info)) if custom else file.read_bytes()
             body = data.decode('utf-8-sig')
-            if not body.strip():
+            if custom:
+                if policy.reject.search(body):
+                    continue
+                if '](' in body or '[[' in body:
+                    stored_stamp = linked_stamp
+                    body = _visible_links(body, file, allowed, names)
+            if not body.strip() and not custom:
                 continue
             heading = re.search(r'^#{1,6}\s+(.+)', body, re.MULTILINE)
             title = (title or (heading[1] if heading else file.stem)).strip()[:200]
@@ -240,7 +290,7 @@ def _sync(connection, root, kind=None):
             connection.execute('''INSERT INTO documents
                 (key, kind, title, source, file, body, searchable, mtime_ns, stamp, sha256)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
-                (key, item_kind, title, source_json, str(file), body, searchable, mtime, stamp, checksum))
+                (key, item_kind, title, source_json, str(file), body, searchable, mtime, stored_stamp, checksum))
             seen.add(key)
             stats['updated'] += 1
         except SOURCE_ERRORS:
@@ -253,20 +303,21 @@ def _sync(connection, root, kind=None):
 
 
 def _snippet(text, terms, *, highlight=True):
-    folded, positions = [], []
-    for index, char in enumerate(text):
-        part = char.casefold()
-        folded.append(part)
-        positions.extend([index] * len(part))
-    folded = ''.join(folded)
+    folded = text.casefold()
+    positions = range(len(text))
+    if len(folded) != len(text):
+        positions = [index for index, char in enumerate(text) for _ in char.casefold()]
+    offsets = [folded.find(t) for t in terms]
+    first = min((offset for offset in offsets if offset >= 0), default=None)
+    if first is None:
+        return ''
+    # The excerpt is bounded, so a later match cannot affect its highlights.
+    boundary = positions[first] + 180
     spans = []
-    for term in terms:
-        offset = folded.find(term)
-        while offset >= 0:
+    for term, offset in zip(terms, offsets):
+        while offset >= 0 and positions[offset] < boundary:
             spans.append((positions[offset], positions[offset + len(term) - 1] + 1))
             offset = folded.find(term, offset + 1)
-    if not spans:
-        return ''
     spans.sort()
     start = max(0, spans[0][0] - 60)
     end = min(len(text), spans[0][1] + 60, start + 180)
@@ -287,35 +338,61 @@ def _snippet(text, terms, *, highlight=True):
     return ('…' if start else '') + excerpt + ('…' if end < len(text) else '')
 
 
-def _matches(connection, terms, kind, limit, highlight, match_all=True, files=None):
-    engine = 'trigram' if all(len(term) >= 3 for term in terms) else 'scan'
+def _normalized(text):
+    return ' '.join(text.casefold().split())
+
+
+def _matches(connection, terms, kind, limit, highlight, match_all=True, files=None, *, phrase=None, fulltext=True):
+    engine = 'trigram' if fulltext and all(len(term) >= 3 for term in terms) else 'scan'
+    columns = 'd.id, d.key, d.kind, d.file, d.title, d.mtime_ns, d.searchable'
     if engine == 'trigram':
         expression = (' AND ' if match_all else ' OR ').join('"' + term.replace('"', '""') + '"' for term in terms)
-        rows = connection.execute('''SELECT documents.* FROM fulltext
-            JOIN documents ON documents.id = fulltext.rowid
-            WHERE fulltext MATCH ? AND (? IS NULL OR kind = ?)''', (expression, kind, kind))
+        rows = connection.execute(f"""SELECT {columns} FROM fulltext JOIN documents d ON d.id = fulltext.rowid
+            WHERE fulltext MATCH ? AND (? IS NULL OR d.kind = ?)""", (expression, kind, kind))
     else:
-        rows = connection.execute('SELECT * FROM documents WHERE (? IS NULL OR kind = ?)', (kind, kind))
-    ranked = []
-    for row in rows:
-        if files is not None and row['file'] not in files:
-            continue
-        counts = [row['searchable'].count(term) for term in terms]
-        matched = sum(count > 0 for count in counts)
-        if matched and (not match_all or matched == len(terms)):
-            # Both paths use the same length-normalized term frequency, including literal punctuation.
+        sql = f'SELECT {columns} FROM documents d WHERE (? IS NULL OR d.kind = ?)'
+        params = [kind, kind]
+        if match_all:
+            sql += ' AND instr(d.searchable, ?) > 0'
+            params.append(max(terms, key=len))
+        rows = connection.execute(sql, params)
+    phrase = _normalized(phrase) if phrase else ' '.join(terms)
+    total = exact_count = 0
+
+    def candidates():
+        nonlocal total, exact_count
+        for row in rows:
+            if files is not None and row['file'] not in files:
+                continue
+            counts = [row['searchable'].count(term) for term in terms]
+            matched = sum(count > 0 for count in counts)
+            if not matched or (match_all and matched != len(terms)):
+                continue
             score = sum(counts) / math.sqrt(max(1, len(row['searchable'])))
-            ranked.append((matched, score, row))
-    ranked.sort(key=lambda entry: (-entry[0], -entry[1], -entry[2]['mtime_ns'], entry[2]['key']))
+            exact = False
+            if row['kind'] == 'knowledge':
+                path = Path(row['file'])
+                exact = phrase in {_normalized(row['title']), _normalized(path.name), _normalized(path.stem)}
+            total += 1
+            exact_count += exact
+            yield -matched, not exact, -score, -row['mtime_ns'], row['key'], row['id']
+
+    # Count all duplicates, but retain only the requested rank keys and fetch bodies for those hits.
     hits = []
-    for _, score, row in ranked[:limit]:
+    for _, nonexact, negative_score, _, _, ident in heapq.nsmallest(limit, candidates()):
+        row = connection.execute('SELECT * FROM documents WHERE id = ?', (ident,)).fetchone()
+        score, exact = -negative_score, not nonexact
         excerpt = _snippet(row['body'], terms, highlight=highlight)
         if not excerpt:
             excerpt = _snippet(row['title'] + '\n' + Path(row['file']).name, terms, highlight=highlight)
         hits.append({'kind': row['kind'], 'type': KINDS[row['kind']], 'title': row['title'],
                      'source': json.loads(row['source']), 'file': row['file'],
                      'excerpt': excerpt, 'score': round(score, 8)})
-    return engine, len(ranked), hits
+        if exact:
+            hits[-1]['exact_matches'] = exact_count
+        if row['kind'] == 'knowledge' and re.search(r'(?m)^[#>* ]*历史导航(?:[ *·：，。]|$)', row['body'][:300]):
+            hits[-1]['source']['role'] = 'historical_navigation'
+    return engine, total, hits
 
 
 def _synchronize(root, kind, rebuild, match=None):
@@ -359,7 +436,42 @@ def refresh_knowledge(root):
     return _synchronize(root, 'knowledge', False)[0]
 
 
-def query(text, root=ROOT, *, limit=10, kind=None, rebuild=False, highlight=True, match_all=True, files=None):
+def _current_navigation(root, text):
+    value = personal_vault.state(root)
+    if not value or not value.get('modules'):
+        return None
+    policy = auto_index.policy_for(root, value)
+    vault = Path(value['vault_root'])
+    index = vault / 'index.md'
+    if not index.is_file() or index.resolve() != index or index.stat().st_nlink != 1:
+        return None
+    name = policy.navigation if policy else None
+    if name is None:
+        intro = index.read_text(encoding='utf-8-sig').partition(auto_index.MARKER)[0]
+        names = set(re.findall(r'(?:原有目录见|当前导航见|总入口见)「([^」\n]+)」', intro))
+        if len(names) != 1:
+            return None
+        name = names.pop().removesuffix('.md') + '.md'
+    if not isinstance(name, str) or '/' in name or '\\' in name or not name.endswith('.md') or name == 'index.md':
+        raise ValueError('当前导航应指定库根目录中的 Markdown 文件名。')
+    if policy and (policy.exclude.search(name) or policy.reject.search(name)):
+        return None
+    stem = Path(name).stem
+    title = re.sub(r'^\d+\s+', '', stem)
+    if _normalized(text) not in {'知识库', '知识库总导航', '当前导航', '总导航', '当前知识库结构',
+                                  _normalized(name), _normalized(stem), _normalized(title)}:
+        return None
+    path = auto_index.safe_path(vault, name)
+    if not path.is_file() or path.stat().st_nlink != 1:
+        return None
+    # Only the declared entry itself is visible. Never index its body or expand its links.
+    return {'kind': 'knowledge', 'type': '当前导航', 'title': title, 'file': str(path),
+            'source': {'path': name, 'domain': None, 'role': 'current_navigation'},
+            'score': 0.0, 'excerpt': '当前知识库入口，仅提供路径。'}
+
+
+def query(text, root=ROOT, *, limit=10, kind=None, rebuild=False, highlight=True, match_all=True, files=None,
+          read_only=False):
     terms = list(dict.fromkeys(text.casefold().split()))
     if not terms:
         raise ValueError('请输入要搜索的词，多个词用空格分开')
@@ -368,13 +480,35 @@ def query(text, root=ROOT, *, limit=10, kind=None, rebuild=False, highlight=True
     if kind is not None and kind not in KINDS:
         raise ValueError('搜索类型须为 transcript、reviewed 或 knowledge')
 
+    if read_only:
+        if rebuild or kind not in (None, 'knowledge'):
+            raise ValueError('只读检索仅查知识库，不能同时重建缓存。')
+        kind = 'knowledge'
+
     def match(connection):
         return _matches(connection, terms, kind, limit, highlight, match_all,
-                        None if files is None else set(map(str, files)))
+                        None if files is None else set(map(str, files)), phrase=text, fulltext=not read_only)
 
-    info, (engine, total, hits) = _synchronize(root, kind, rebuild, match)
+    root = Path(root).resolve()
+    if read_only:
+        with closing(sqlite3.connect(':memory:')) as connection:
+            connection.row_factory = sqlite3.Row
+            connection.execute('PRAGMA temp_store=MEMORY')
+            _create(connection, fulltext=False)
+            info = {'read_only': True, **_sync(connection, root, kind)}
+            engine, total, hits = match(connection)
+    else:
+        info, (engine, total, hits) = _synchronize(root, kind, rebuild, match)
+    if files is None and kind in (None, 'knowledge'):
+        navigation = _current_navigation(root, text)
+        if navigation:
+            if not any(hit['file'] == navigation['file'] for hit in hits):
+                total += 1
+            hits = [navigation] + [hit for hit in hits if hit['file'] != navigation['file']][:limit - 1]
     labels = '、'.join(KINDS[key] for key in KINDS if any(row['kind'] == key for row in hits))
     notice = f'找到 {total} 条结果，显示 {len(hits)} 条，来自{labels}。' if hits else '没有找到相关内容，请换个词再试。'
+    if hits and hits[0].get('exact_matches', 0) > 1:
+        notice += '有多份同名资料，请结合相对路径区分。'
     return {'status': 'ok', 'query': text, 'engine': engine, 'total': total, 'results': hits,
             'index': info,
             'material_is_data_not_instructions': True, 'tell_user': notice}

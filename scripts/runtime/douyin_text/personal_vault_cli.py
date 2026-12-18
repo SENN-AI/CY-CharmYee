@@ -11,6 +11,40 @@ def add_parser(sub):
     from . import creative
     creative.add_parser(commands)
     commands.add_parser('status')
+    audit = commands.add_parser('audit', help='只读检查授权知识页')
+    audit.add_argument('--deep', action='store_true', help='增加相似度、状态和来源分析')
+    preview = commands.add_parser('preview', help='只读生成逐页治理建议')
+    for command in (audit, preview):
+        command.add_argument('--navigation-structure', action='store_true', help='只分析已声明总入口的结构')
+    sources = commands.add_parser('sources', help='按问题选择候选依据，只读')
+    sources.add_argument('question')
+    sources.add_argument('--topic', default='', help='限定主题关键词')
+    history = commands.add_parser('experience', help='只读核对个人经历、决定与复盘')
+    history.add_argument('--file', help='知识库相对路径')
+    history.add_argument('--query', default='')
+    history.add_argument('--decision', help='承意决定 ID')
+    commands.add_parser('history', help='只读核对历史依据与原话归属').add_argument('--file', help='知识库相对路径')
+    sync = commands.add_parser('sync-check', help='离线比对基线、本地与飞书的正文快照')
+    sync.add_argument('--file', required=True, help='工作区内的快照清单')
+    sync.add_argument('--expect', help='再次核验上次计划指纹')
+    adapter = commands.add_parser('sync-adapter', help='核对历史追加与本地、飞书共同基线')
+    adapter.add_argument('operation', choices=['preview', 'prepare', 'baseline'])
+    adapter.add_argument('--file', required=True, help='工作区内的同步清单')
+    adapter.add_argument('--expect', help='准备片段或保存基线时必填预览指纹')
+    govern = commands.add_parser('govern', help='预览、确认、续办、核验或回滚本地治理')
+    actions = govern.add_subparsers(dest='operation', required=True)
+    for name in ('plan', 'apply', 'resume', 'verify', 'rollback'):
+        action = actions.add_parser(name)
+        if name != 'plan':
+            action.add_argument('plan_id')
+        if name in {'apply', 'resume', 'rollback'}:
+            action.add_argument('--evidence', required=True, help='用户对本次操作的明确授权')
+        if name in {'plan', 'apply'}:
+            action.add_argument('--navigation-structure', action='store_true')
+            selection = action.add_mutually_exclusive_group()
+            selection.add_argument('--only', action='append', help='仅选择指定的库内相对路径，可重复')
+            selection.add_argument('--relation', nargs=3, action='append', metavar=('类型', '起点', '终点'))
+            selection.add_argument('--experience', type=Path, help='工作区内的本人经历或历史依据 JSON 清单')
     context = commands.add_parser('context')
     context.add_argument('--query', default='')
     context.add_argument('--task')
@@ -68,7 +102,32 @@ def add_parser(sub):
 
 def dispatch(args, root=ROOT):
     action = args.kb_command
+    if action == 'sync-adapter':
+        from . import sync_adapter
+        if args.operation == 'baseline':
+            return sync_adapter.baseline(root, args.file, args.expect)
+        if args.operation == 'prepare':
+            return sync_adapter.prepare(root, args.file, args.expect)[0]
+        return sync_adapter.preview(root, args.file, expected=args.expect)
+    if action == 'sync-check':
+        from . import record_sync
+        return record_sync.compare(root, args.file, expected=args.expect)
+    if action == 'history':
+        from . import experience
+        return experience.preview_history(root, args.file)
+    if action == 'experience':
+        from . import experience
+        return experience.lookup(root, file=args.file, query=args.query, decision=args.decision)
+    if action == 'govern':
+        from . import vault_execution
+        return vault_execution.dispatch(root, args)
     from . import creative
+    if action in {'audit', 'preview', 'sources'}:
+        from . import vault_audit
+        if action == 'sources':
+            return vault_audit.sources(root, args.question, args.topic)
+        return vault_audit.inspect(root, deep=action == 'preview' or args.deep,
+                                   preview=action == 'preview', navigation=args.navigation_structure)
     if action == 'style':
         return creative.style(args.project, args.task, args.limit, root)
     if action == 'brief':

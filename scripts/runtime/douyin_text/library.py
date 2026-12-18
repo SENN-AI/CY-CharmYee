@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+from collections import Counter
 from pathlib import Path, PureWindowsPath
 import re
 from urllib.parse import unquote
@@ -63,7 +64,7 @@ def parts(text):
 
 
 def lookup(args, root):
-    from . import personal_vault as kb, search
+    from . import auto_index, personal_vault as kb, search
     if args.task or args.project:
         raise ValueError('按目录只读查阅与项目笔记分开查询，不能将旧库页面当成某个账号的偏好。')
     cfg = config(root)
@@ -90,7 +91,12 @@ def lookup(args, root):
         raise ValueError('提供创作关键词。')
     related = [w for w in related if w not in primary]
     matches, count, unavailable = [], 0, []
-    for page in sorted(kb.indexed_files(vault)):
+    policy = auto_index.policy_for(root, state) if state else None
+    pages = auto_index.permitted_pages(root, policy) if policy else kb.indexed_files(vault)
+    names = Counter(p.name for p in pages) if policy else None
+    for page in sorted(pages):
+        if policy and pages[page] != 'work':
+            continue
         if not any(page.is_relative_to(folder) for folder in folders) or page.suffix.lower() != '.md':
             continue
         name = relative(vault, page)
@@ -99,6 +105,8 @@ def lookup(args, root):
         try:
             data = safe_path(vault, name).read_bytes()
             body = data.decode('utf-8-sig')
+            if policy:
+                body = search._visible_links(body, page, pages, names)
         except (OSError, ValueError):
             unavailable.append(name)
             continue

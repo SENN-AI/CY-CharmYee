@@ -155,10 +155,13 @@ def indexed_files(vault):
     index = vault / 'index.md'
     if not index.is_file():
         return set()
-    from .library import safe_path, wiki_pages
-    if index.is_symlink() or index.is_junction():
+    if index.is_symlink() or index.is_junction() or index.stat().st_nlink != 1:
         raise ValueError('不能通过链接读取库索引。')
-    text = index.read_text(encoding='utf-8-sig')
+    return linked_files(vault, index.read_text(encoding='utf-8-sig'))
+
+
+def linked_files(vault, text):
+    from .library import safe_path, wiki_pages
     found = set(wiki_pages(vault, text))
     # Accept Markdown titles, angle-wrapped destinations and parentheses in names.
     pattern = r'''\[[^\]]*\]\(\s*(?:<([^>]+)>|((?:[^\s()]|\([^()]*\))+))(?:\s+(?:"[^"]*"|'[^']*'|\([^()]*\)))?\s*\)'''
@@ -529,12 +532,17 @@ def status(root=ROOT):
     pending_domains = value.get('pending_domains', [d for d in DOMAINS
         if d not in modules and d not in {canonical_domain(x) for x in value.get('disabled_modules', [])}])
     # Existing profile and indexed material count as evidence; empty domain folders do not.
-    indexed = indexed_files(Path(value['vault_root']))
-    for domain, folder in DOMAIN_DIRS.items():
-        if any(path.is_relative_to(Path(value['vault_root']) / folder) for path in indexed):
-            started.setdefault(domain, {'reason': 'existing_indexed_material'})
-    profile_path = profile_reference(value)[0]
-    if profile_path.is_file():
+    from . import auto_index
+    policy = auto_index.policy_for(root, value)
+    if policy:
+        populated = set(auto_index.permitted_pages(root, policy).values())
+    else:
+        indexed = indexed_files(Path(value['vault_root']))
+        populated = {domain for domain, folder in DOMAIN_DIRS.items()
+                     if any(path.is_relative_to(Path(value['vault_root']) / folder) for path in indexed)}
+    for domain in populated:
+        started.setdefault(domain, {'reason': 'existing_indexed_material'})
+    if 'life' in modules and profile_reference(value)[0].is_file():
         started.setdefault('life', {'reason': 'existing_profile'})
     for key in value.get('fields', {}):
         fact = value['fields'][key]
@@ -634,7 +642,7 @@ def configure(root=ROOT, *, module=None, disable_module=None, pause=None, resume
     return status(root)
 
 
-def stage(manifest, root=ROOT, *, profile=False, explicit_save=False):
+def stage(manifest, root=ROOT, *, profile=False, explicit_save=False, decision_scope=None):
     module, task = manifest.get('module'), manifest.get('task')
     if not isinstance(task, str) or not task.strip():
         raise ValueError('保存任务需要稳定的 task 标识')
@@ -661,8 +669,10 @@ def stage(manifest, root=ROOT, *, profile=False, explicit_save=False):
         target = projected_target
         if expected != '-':
             expected = projected_expected
+        if decision_scope is not None and target != item['target']:
+            raise ValueError('决定目标存在迁移映射，请先核对实际位置。')
         target = scoped_target(value, module, target, profile=profile,
-                               preserve_existing=requested_destination.is_file() or expected != '-')
+                               preserve_existing=decision_scope is not None or requested_destination.is_file() or expected != '-')
         destination = write_target_path(value, target)
         vault = Path(value['vault_root'])
         personal_dirs = [vault / label / '个人档案' for label in DOMAIN_DIRS.values()]
@@ -730,14 +740,23 @@ def stage(manifest, root=ROOT, *, profile=False, explicit_save=False):
               'title': manifest.get('title', task), 'status': 'pending', 'files': rows}
     if explicit_save:
         record['explicit_save'] = True
+    if decision_scope is not None:
+        record['decision_scope'] = decision_scope
     write_json(existing, record)
     return record
 
 
-def write_index(vault, catalog, *, value=None):
+def write_index(vault, catalog, *, value=None, root=None):
     path = vault / 'index.md'
     if value:
         guard_profile_write(value, path)
+    if root and value:
+        from . import auto_index
+        policy = auto_index.policy_for(root, value)
+        if policy:
+            # This index has a signed generated section. Mixing two writers invalidates it.
+            auto_index._update(path, auto_index._scan(policy, {}))
+            return digest(path)
     previous = path.read_bytes() if path.is_file() else b''
     text = previous.decode('utf-8-sig')
     links = [f"- [{r['target']}]({quote(r['target'], safe='/')}) — {r['role']}" for r in catalog.values()]
@@ -782,12 +801,19 @@ def apply(ident, root=ROOT, *, external=False):
                         return {**record, 'status': 'awaiting_target_writer', 'historical_status': 'saved',
                                 'error': '先按目标库入口修复当前索引；历史回执未改变'}
                     catalog_path = runtime / 'catalog.json'
-                    write_index(vault, read_json(catalog_path), value=value)
+                    write_index(vault, read_json(catalog_path), value=value, root=root)
                 return {**record, 'current_verified': True, 'current_files': [
                     {k: row[k] for k in ('target', 'sha256', 'role')} for row in projected]}
             for row in record['files']:
                 if digest(inside(root, row['snapshot'])) != row['sha256']:
                     raise ValueError('待写入快照已改变')
+                if 'decision_scope' in record:
+                    from . import decisions
+                    scope = decisions.check_target(root, value, record['module'], row['target'],
+                                                   inside(root, row['snapshot']).read_bytes(),
+                                                   new=row['expected_sha256'] == '-')
+                    if scope != record['decision_scope'] or target_path(value, row['target']) != vault / row['target']:
+                        raise ValueError('决定目录、授权或索引规则已变化，请重新核对。')
                 actual = file_hash(target_path(value, row['target']))
                 if external and actual != row['sha256']:
                     raise ValueError('目标文件尚未写入或内容不一致：' + row['target'])
@@ -810,7 +836,7 @@ def apply(ident, root=ROOT, *, external=False):
                     if row['target'] != '@profile':
                         catalog[row['target']] = {k: row[k] for k in ('target', 'role', 'sha256', 'sources')}
                 write_json(catalog_path, catalog)
-                index_hash = write_index(vault, catalog, value=value)
+                index_hash = write_index(vault, catalog, value=value, root=root)
             else:
                 index = vault / 'index.md'
                 indexed = indexed_files(vault)
@@ -1065,9 +1091,13 @@ def context(root=ROOT, *, query='', task=None):
     vault = Path(value['vault_root'])
     result['save_this_task'] = bool(result['modules']) and not value['collection_paused'] and task not in value['temporary_tasks']
     result['rule_files'] = [str(vault / name) for name in (*RULES, 'index.md') if (vault / name).is_file()]
-    profile = profile_reference(value)[0]
-    result['profile'] = profile_context(profile, read_only=external_profile(value) is not None)
-    result['profile_supplement'] = profile_context(supplement_reference(value)[0], read_only=False)
+    if 'life' in result['modules']:
+        profile = profile_reference(value)[0]
+        result['profile'] = profile_context(profile, read_only=external_profile(value) is not None)
+        result['profile_supplement'] = profile_context(supplement_reference(value)[0], read_only=False)
+    else:
+        result['profile_entry'] = None
+        result['profile'] = result['profile_supplement'] = None
     result['profile_consistency'] = {'status': 'not_compared',
         'instruction': '画像和补充资料各自保留来源与时间；两边说法不一致时，请向用户确认，不自动判断哪份正确。'}
     result['matches'] = []

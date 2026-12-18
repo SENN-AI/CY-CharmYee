@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import re
 
-from . import content, creator, personal_vault as kb, search, workflow
+from . import auto_index, content, creator, personal_vault as kb, search, workflow
 from .common import digest, inside, read_json, relative, safe_name, write_json
 
 
@@ -178,8 +178,12 @@ def brief(query, project, task, limit, root):
     prefix = vault / '工作' / '创作研究'
     if project:
         prefix = prefix / _project(project)[1]
-    indexed = kb.indexed_files(vault)
-    allowed = {p for p in indexed if p.is_relative_to(prefix if project else vault / '工作')
+    policy = auto_index.policy_for(root, state)
+    if policy:
+        indexed = {p for p, domain in auto_index.permitted_pages(root, policy).items() if domain == 'work'}
+    else:
+        indexed = {p for p in kb.indexed_files(vault) if p.is_relative_to(vault / '工作')}
+    allowed = {p for p in indexed if (not project or p.is_relative_to(prefix))
                and not p.is_relative_to(vault / '工作' / '个人档案') and search.knowledge_file(p, vault)}
     roles = {}
     for record in kb.transactions(root):

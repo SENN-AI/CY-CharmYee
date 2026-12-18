@@ -39,6 +39,14 @@ class ReleaseCheckTests(unittest.TestCase):
     def test_chinese_body_needs_no_language_headings(self):
         self.assertEqual([], self.check())
 
+    def test_vault_paths_are_private_across_drives_and_accounts(self):
+        for path in (r"E:\示例知识库", "d:/示例 知识库/说明.md", "/Users/example/Notes/示例知识库"):
+            with self.subTest(path=path):
+                self.write("README.md", path)
+                self.assertEqual(["Machine-specific private path in README.md"], self.check())
+        self.write("README.md", "已有知识库与 https://example.org/知识库")
+        self.assertEqual([], self.check())
+
     def test_missing_current_version_notes_is_reported(self):
         (self.root / self.notes).unlink()
         self.write("docs/releases/v9.9.8.md", "上一版本的发布说明。\n")

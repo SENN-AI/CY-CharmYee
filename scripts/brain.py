@@ -55,7 +55,13 @@ def main() -> int:
         os.environ["PATH"] = str(links) + os.pathsep + os.environ.get("PATH", "")
     sys.dont_write_bytecode = True
     sys.path.insert(0, str(resource))
-    if remaining and remaining[0] != 'init':
+    read_only = remaining[:1] == ['search'] and '--read-only' in remaining
+    if remaining[:2] == ['decide', 'routes']:
+        read_only = True
+    if remaining[:1] == ['kb'] and remaining[1:2] in (
+            ['audit'], ['preview'], ['sources'], ['govern'], ['experience'], ['history'], ['sync-check'], ['sync-adapter']):
+        read_only = True
+    if remaining and remaining[0] != 'init' and not read_only:
         from douyin_text.auto_index import refresh
         refresh(workspace)
     if remaining and remaining[0] == 'listen':

@@ -145,3 +145,147 @@ class AutoIndexTests(unittest.TestCase):
         self.index.write_bytes(manual)
         self.run_cli('kb', 'status', error=True)
         self.assertEqual(manual, self.index.read_bytes())
+
+    def test_exact_title_and_filename_precede_limit_and_keep_ambiguity(self):
+        for n in range(15):
+            (self.folder / f'入口{n}.md').write_text('查找 搜索方法 方法原稿', encoding='utf-8')
+        page = self.folder / '方法原稿.md'
+        page.write_text('# 搜索方法\n' + '详细背景。' * 1500, encoding='utf-8')
+        for query in ('搜索方法', '方法原稿', '方法原稿.md'):
+            row = self.run_cli('search', query, '--limit', '1')['results'][0]
+            self.assertEqual(str(page), row['file'])
+            self.assertEqual('learning', row['source']['domain'])
+        duplicate = self.folder / '另一页.md'
+        duplicate.write_text('# 搜索方法\n其他内容。', encoding='utf-8')
+        report = self.run_cli('search', '搜索方法', '--limit', '2')
+        self.assertEqual({str(page), str(duplicate)}, {v['file'] for v in report['results']})
+        self.assertEqual(2, report['results'][0]['exact_matches'])
+        self.assertIn('同名', report['tell_user'])
+
+    def test_read_only_does_not_refresh_index_or_persistent_cache(self):
+        def snapshot():
+            return {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in self.base.rglob('*') if p.is_file()}
+
+        page = self.folder / '方法.md'
+        page.write_text('测试初稿', encoding='utf-8')
+        before = snapshot()
+        self.assertEqual(0, self.run_cli('search', '测试初稿', '--read-only')['total'])
+        self.assertEqual(before, snapshot())
+        self.run_cli('kb', 'status')
+        page.write_text('手动修订的正文', encoding='utf-8')
+        before = snapshot()
+        result = self.run_cli('search', '修订', '--read-only')
+        self.assertTrue(result['index']['read_only'])
+        self.assertEqual(1, result['total'])
+        self.run_cli('search', '修订', '--read-only', '--rebuild', error=True)
+        self.run_cli('search', '修订', '--read-only', '--kind', 'reviewed', error=True)
+        self.assertEqual(before, snapshot())
+        self.assertEqual('测试初稿', self.cached()[page])
+        page.write_text('保密内容', encoding='utf-8')
+        self.assertEqual(0, self.run_cli('search', '保密', '--read-only')['total'])
+
+    def test_current_entry_is_metadata_only_and_history_is_still_searchable(self):
+        nav = self.vault / '00 资料入口.md'
+        nav.write_text('# 总导航\n保密内容及未授权的分类名称', encoding='utf-8')
+        intro = '原有目录见「00 资料入口」。\n'
+        self.index.write_bytes(intro.encode() + self.index.read_bytes())
+        old = self.folder / '历史目录.md'
+        old.write_text('历史导航，之前的知识库总导航。', encoding='utf-8')
+        for query in ('知识库总导航', '当前导航', '资料入口'):
+            result = self.run_cli('search', query, '--limit', '1')
+            self.assertEqual(str(nav), result['results'][0]['file'])
+            self.assertEqual('current_navigation', result['results'][0]['source']['role'])
+            self.assertNotIn('未授权', str(result))
+        self.assertEqual({old}, set(self.cached()))
+        self.assertEqual(0, self.run_cli('search', '未授权')['total'])
+        historical = self.run_cli('search', '历史导航')['results'][0]
+        self.assertEqual(str(old), historical['file'])
+        self.assertEqual('historical_navigation', historical['source']['role'])
+        self.assertEqual(str(nav), self.run_cli('kb', 'context', '--query', '当前导航')['matches'][0]['file'])
+        self.assertEqual(0, self.run_cli('search', '当前导航', '--kind', 'transcript')['total'])
+        write_json(self.settings, {**self.options, 'navigation': '../越界.md'})
+        self.run_cli('search', '当前导航', '--read-only', error=True)
+
+    def test_policy_change_without_link_changes_refreshes_domains(self):
+        page = self.folder / '研究.md'
+        page.write_text('论文关键词', encoding='utf-8')
+        self.run_cli('kb', 'status')
+        stamp = self.index.stat().st_mtime_ns
+        write_json(self.settings, {**self.options, 'folders': {self.folder.name: 'work'}})
+        ctx = self.run_cli('kb', 'context', '--query', '论文关键词')
+        self.assertEqual('work', ctx['matches'][0]['domain'])
+        self.assertEqual(stamp, self.index.stat().st_mtime_ns)
+        self.assertEqual('work', self.run_cli('search', '论文关键词')['results'][0]['source']['domain'])
+        kb.configure(self.root, disable_module='work')
+        self.assertEqual(0, self.run_cli('search', '论文关键词', '--read-only')['total'])
+        self.assertEqual(0, self.run_cli('search', '论文关键词')['total'])
+        self.assertEqual({}, self.cached())
+
+    def test_nested_mapping_and_links_cannot_reopen_disabled_domain(self):
+        from douyin_text import decisions, search
+        nested = self.folder / '记录'
+        nested.mkdir()
+        hidden = nested / '日记.md'
+        hidden.write_text('# 个人原文\n<!-- cy-decision: ' + 'a' * 32 + ' -->', encoding='utf-8')
+        visible = self.folder / '目录.md'
+        visible.write_text('公开说明 [敏感入口](记录/日记.md) [[日记|私人别名]]', encoding='utf-8')
+        write_json(self.settings, {**self.options, 'folders': {'技术 资料/记录': 'life', '技术 资料': 'work'}})
+        self.assertEqual('life', self.run_cli('search', '个人原文')['results'][0]['source']['domain'])
+        self.assertEqual(1, len(decisions.list_decisions(self.root)['needs_correction']))
+        kb.configure(self.root, disable_module='life')
+        for word in ('个人原文', '敏感入口', '私人别名'):
+            self.assertEqual(0, search.query(word, self.root)['total'])
+        self.assertEqual([], decisions.list_decisions(self.root)['needs_correction'])
+        ctx = self.run_cli('kb', 'context', '--query', '公开说明')
+        self.assertIsNone(ctx['profile'])
+        self.assertNotIn('敏感入口', str(ctx['matches']))
+        self.assertEqual({visible}, set(self.cached()))
+        self.assertNotIn('日记', self.index.read_text(encoding='utf-8'))
+        kb.configure(self.root, module='life', evidence='重新允许')
+        self.assertEqual(1, self.run_cli('search', '敏感入口')['total'])
+
+    def test_read_only_rejects_stale_alias_and_external_target(self):
+        page = self.folder / '记录.md'
+        page.write_text('旧内容', encoding='utf-8')
+        self.run_cli('kb', 'status')
+        external = self.base / '其他.md'
+        external.write_text('禁止出现', encoding='utf-8')
+        page.unlink()
+        page.hardlink_to(external)
+        self.assertEqual(0, self.run_cli('search', '禁止出现', '--read-only')['total'])
+        if os.name != 'nt':
+            page.unlink()
+            page.symlink_to(external)
+            self.assertEqual(0, self.run_cli('search', '禁止出现', '--read-only')['total'])
+
+    def test_explicit_navigation_and_invalid_index_read_only(self):
+        nav = self.vault / '首页.md'
+        nav.write_text('不得显示的导航正文', encoding='utf-8')
+        write_json(self.settings, {**self.options, 'navigation': nav.name})
+        result = self.run_cli('search', '当前导航', '--read-only')
+        self.assertEqual(str(nav), result['results'][0]['file'])
+        self.assertNotIn('不得显示', str(result))
+        damaged = self.index.read_bytes() + b'[test](test.md)'
+        self.index.write_bytes(damaged)
+        self.run_cli('search', '当前导航', '--read-only', error=True)
+        self.assertEqual(damaged, self.index.read_bytes())
+        self.assertFalse(self.cache.exists())
+
+    def test_creative_reference_is_limited_to_work_mapping(self):
+        sub = self.folder / '工作案例'
+        sub.mkdir()
+        work = sub / '实践.md'
+        work.write_text('案例关键词', encoding='utf-8')
+        (self.folder / '学习.md').write_text('案例关键词', encoding='utf-8')
+        write_json(self.settings, {**self.options, 'folders': {'技术 资料': 'learning', '技术 资料/工作案例': 'work'}})
+        for options in ([], ['--library', '技术 资料']):
+            result = self.run_cli('kb', 'brief', '--query', '案例关键词', *options)
+            self.assertEqual([str(work)], [row['file'] for row in result['results']])
+
+    def test_cli_disable_prunes_local_search_cache_immediately(self):
+        (self.folder / '资料.md').write_text('关键词', encoding='utf-8')
+        self.run_cli('kb', 'status')
+        self.assertEqual(1, len(self.cached()))
+        self.run_cli('kb', 'module', 'learning', '--off')
+        self.assertEqual({}, self.cached())
+        self.assertEqual(set(), kb.indexed_files(self.vault))

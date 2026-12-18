@@ -7,14 +7,45 @@ from pathlib import Path
 import re
 import uuid
 
-from . import personal_vault as kb
+from . import auto_index, personal_vault as kb
 from .common import ROOT, artifact_lock, inside, read_json, relative, write_json
 
 FIELDS = {'question': '问题', 'options': '选项', 'choice': '最终选择', 'reason': '理由',
           'expectation': '预期', 'review_date': '复盘日期', 'status': '状态'}
 REVIEW_FIELDS = {'difference': '预期和实际差在哪', 'keep': '下次保持什么', 'improve': '改进什么'}
 STATUSES = ('待决定', '已决定', '已复盘', '已放弃')
-SCHEMA = 1
+SCHEMA = 2
+ID_PREFIX = '决定编号：'
+OLD_PREFIX = '<!-- cy-decision:'
+
+
+def has_marker(body):
+    if OLD_PREFIX not in body and ID_PREFIX not in body:
+        return False
+    from .vault_audit import _lines
+    return any(line.startswith((OLD_PREFIX, ID_PREFIX)) for _, line in _lines(body))
+
+
+def record_id(body):
+    if not has_marker(body):
+        return None
+    from .vault_audit import _lines
+    ids = {}
+    for _, line in _lines(body):
+        for prefix in (ID_PREFIX, OLD_PREFIX):
+            if not line.startswith(prefix):
+                continue
+            token = line[len(prefix):].strip()
+            if prefix == OLD_PREFIX:
+                if not token.endswith('-->'):
+                    raise ValueError('旧决定编号标记不完整。')
+                token = token[:-3].strip()
+            if prefix in ids or not re.fullmatch('[a-f0-9]{32}', token):
+                raise ValueError('决定编号重复或格式无效。')
+            ids[prefix] = token
+    if len(set(ids.values())) > 1:
+        raise ValueError('可见决定编号与旧编号不同，请核对来源。')
+    return next(iter(ids.values()), None)
 
 
 def domain_name(value):
@@ -95,7 +126,7 @@ def _sections(body, *, strict=True):
 
 def _parse(data, file, vault, domain, *, required=False):
     body = data.decode('utf-8-sig')
-    marker = re.search(r'^<!-- cy-decision: ([a-f0-9]{32}) -->\r?$', body, re.M)
+    marker = record_id(body)
     # Recognize a decision before checking it: ordinary notes may repeat headings such as 问题.
     labels, _ = _sections(body, strict=False)
     if not required and not marker and not set(FIELDS.values()).issubset(labels):
@@ -118,7 +149,7 @@ def _parse(data, file, vault, domain, *, required=False):
     except ValueError:
         recorded_on = None  # A handwritten record need not invent a recording date.
     path = file.relative_to(vault).as_posix()
-    return {'id': marker[1] if marker else path, 'file': str(file), 'path': path, 'domain': domain,
+    return {'id': marker or path, 'file': str(file), 'path': path, 'domain': domain,
             'title': title[1].strip() if title else file.stem, 'recorded_on': recorded_on,
             'review_date': fields['复盘日期'], 'status': fields['状态'],
             'sha256': hashlib.sha256(data).hexdigest()}
@@ -126,8 +157,7 @@ def _parse(data, file, vault, domain, *, required=False):
 
 def _stamp(path):
     try:
-        stat = path.stat()
-        return [stat.st_mtime_ns, stat.st_size]
+        return auto_index._stamp(path.stat())
     except FileNotFoundError:
         return None
 
@@ -172,13 +202,18 @@ def _refresh(root, value):
                 old = {}
         except (ValueError, TypeError, AttributeError):
             old = {}
-        directories = {str(vault / kb.DOMAIN_DIRS[key] / '决策'):
-                       _stamp(vault / kb.DOMAIN_DIRS[key] / '决策') for key in enabled}
-        scope = {'vault': str(vault), 'enabled': enabled}
+        policy = auto_index.policy_for(root, value)
+        directories = {} if policy else {str(vault / kb.DOMAIN_DIRS[key] / '决策'):
+                                         _stamp(vault / kb.DOMAIN_DIRS[key] / '决策') for key in enabled}
+        scope = {'vault': str(vault), 'enabled': enabled, 'policy': policy.key if policy else None}
         index_stamp = _stamp(vault / 'index.md')
         unchanged = (old.get('scope') == scope and old.get('directories') == directories
                      and old.get('index_stamp') == index_stamp)
-        candidates = old['candidates'] if unchanged else _candidates(vault, enabled, directories)
+        if policy:
+            candidates = {str(file): {'domain': domain, 'required': False}
+                          for file, domain in auto_index.permitted_pages(root, policy).items()}
+        else:
+            candidates = old['candidates'] if unchanged else _candidates(vault, enabled, directories)
         entries = {}
         for name, item in candidates.items():
             file, prior = Path(name), old.get('entries', {}).get(name, {})
@@ -187,7 +222,8 @@ def _refresh(root, value):
                 stamp = _stamp(file)
                 if stamp is None:
                     continue  # A deleted or moved file is no longer a decision, even with an old index link.
-                if stamp == prior.get('stamp') and item == prior.get('source') and not prior.get('error'):
+                if (scope == old.get('scope') and stamp == prior.get('stamp')
+                        and item == prior.get('source') and not prior.get('error')):
                     entries[name] = prior
                     continue
                 row = _parse(file.read_bytes(), file, vault, item['domain'],
@@ -230,13 +266,52 @@ def list_decisions(root=ROOT, *, due=False, domain=None):
                           if issues else '')}
 
 
+def _folder(policy, domain):
+    if policy and domain in policy.decision_folders:
+        return policy.decision_folders[domain].relative_to(policy.vault)
+    return Path(kb.DOMAIN_DIRS[domain]) / '决策'
+
+
+def routes(root):
+    value, problem = _access(root)
+    if problem:
+        return problem
+    policy = auto_index.policy_for(root, value)
+    folders = {}
+    for domain in kb.DOMAINS:
+        if domain not in value['modules']:
+            continue
+        folder = _folder(policy, domain)
+        folders[domain] = dict(folder=folder.as_posix(), custom=bool(policy and domain in policy.decision_folders),
+                               in_scope=not policy or policy.folder_domain(policy.vault / folder) == domain)
+    return dict(status='ok', read_only=True, write_mode=value['write_mode'], folders=folders)
+
+
+def check_target(root, value, domain, target, data, *, new):
+    policy = auto_index.policy_for(root, value)
+    vault = Path(value['vault_root'])
+    path = auto_index.safe_path(vault, target)
+    if new and path.parent != vault / _folder(policy, domain):
+        raise ValueError('决定目录已改变，请核对当前映射。')
+    if policy:
+        if (policy.domain(path) != domain or policy.reject.search(data.decode('utf-8-sig'))
+                or len(data) > auto_index.MAX_BYTES):
+            raise ValueError('决定或复盘不在已授权索引范围内，请核对目录与排除规则。')
+        auto_index._index_parts(vault / 'index.md')
+    return policy.key if policy else ''
+
+
 def _store(data, target, domain, title, ident, root, value, expected='-'):
+    if record_id(data.decode('utf-8-sig')) != (ident if re.fullmatch('[a-f0-9]{32}', ident) else None):
+        raise ValueError('决定编号与写入对象不一致。')
+    scope = check_target(root, value, domain, target, data, new=expected == '-')
     source = root / '.local/decisions/drafts' / (uuid.uuid4().hex + '.md')
     source.parent.mkdir(parents=True, exist_ok=True)
     source.write_bytes(data)
     staged = kb.stage({'task': 'decision-' + ident, 'module': domain, 'title': title, 'files': [{
         'source': relative(root, source), 'target': target, 'role': 'knowledge',
-        'expected_sha256': expected, 'sources': ['user:decision-' + ident]}]}, root, explicit_save=True)
+        'expected_sha256': expected, 'sources': ['user:decision-' + ident]}]}, root, explicit_save=True,
+        decision_scope=scope)
     saved = kb.apply(staged['id'], root)
     result = {'status': saved['status'], 'transaction': saved['id']}
     if saved['status'] == 'saved':
@@ -275,13 +350,13 @@ def new(payload, root=ROOT):
         today, ident = date.today().isoformat(), uuid.uuid4().hex
         title = payload['title'].strip()
         safe = re.sub(r'[<>:"/\\|?*\x00-\x1f]', '_', title).strip(' .')[:80] or '未命名决定'
-        folder = Path(kb.DOMAIN_DIRS[domain]) / '决策'
+        folder = _folder(auto_index.policy_for(root, value), domain)
         target = folder / f'{today} {safe}.md'
         number = 2
         while (Path(value['vault_root']) / target).exists():
             target = folder / f'{today} {safe}（{number}）.md'
             number += 1
-        parts = [f'# {title}', f'<!-- cy-decision: {ident} -->', f'记录日期：{today}']
+        parts = [f'# {title}', ID_PREFIX + ident, f'记录日期：{today}']
         for key, label in FIELDS.items():
             text = payload[key]
             if isinstance(text, list):
@@ -370,6 +445,8 @@ def notices(root=ROOT, *, claimed=frozenset()):
 
 
 def dispatch(args, root=ROOT):
+    if args.decide_command == 'routes':
+        return routes(root)
     if args.decide_command == 'new':
         return new(read_json(inside(root, args.file)), root)
     if args.decide_command == 'list':
