@@ -6,6 +6,7 @@ from pathlib import Path
 
 from .common import ROOT, config, digest, inside, now, read_json, write_json
 from .workflow import load, save
+from .identity import venv_python
 
 
 def guard_profile_targets(root, vault, files):
@@ -145,7 +146,7 @@ def publish(task_id: str, root: Path = ROOT, *, pages: list[dict] | None = None)
     record_dir = root / "runs" / task_id
     # No shell interpolation; the existing publisher owns locking, indexing and commit semantics.
     try:
-        process = subprocess.run([str(assistant / ".venv" / "Scripts" / "python.exe"), "-B", "-X", "utf8",
+        process = subprocess.run([str(venv_python(assistant)), "-B", "-X", "utf8",
                                   str(assistant / "scripts" / "vault.py"), "publish", str(manifest_path)],
                                  cwd=assistant, capture_output=True, timeout=300)
     except subprocess.TimeoutExpired:

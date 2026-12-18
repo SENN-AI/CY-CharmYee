@@ -1,6 +1,6 @@
 interface:
   display_name: "承意 · CY-CharmYee"
-  short_description: "处理抖音与本地音视频组合任务，管理承意的检索、续办、配置和更新。"
+  short_description: "转写、分析或下载抖音与音视频，改口播、查资料、归档和复盘。"
   icon_large: "./assets/icon.svg"
   brand_color: "#6EE7EF"
   default_prompt: "使用 $cy-charmyee 按我的目标处理资料、视频或文稿，并结合已开启的个人知识库交付结果。"

@@ -16,7 +16,7 @@ import uuid
 
 from . import identity, processes
 from .processes import _process_birth
-from .common import digest, now, read_json, write_json
+from .common import ArtifactBusyError, digest, exclusive_lock, now, read_json, write_json
 
 ACTIVE = {'starting', 'downloading', 'verifying', 'importing'}
 NETWORK_TIMEOUT = 20
@@ -72,7 +72,7 @@ def model_root() -> Path:
         selected = read_json(settings).get('model_dir') if settings.is_file() else None
     if selected:
         return Path(selected).expanduser().resolve()
-    base = Path(os.environ.get('LOCALAPPDATA') or Path.home() / 'AppData/Local')
+    base = identity.app_data()
     return (base / 'cy-charmyee/models').resolve()
 
 
@@ -97,34 +97,12 @@ def _lock(model_id: str, folder: Path, *, wait_timeout: float = 0):
     """
     folder.parent.mkdir(parents=True, exist_ok=True)
     path = _path(folder.parent, '.' + model_id + '.lock')
-    with path.open('rb' if path.is_file() and path.stat().st_size else 'a+b') as handle:
-        handle.seek(0, 2)
-        if handle.tell() == 0:
-            handle.write(b'0')
-            handle.flush()
-        handle.seek(0)
-        deadline = time.monotonic() + wait_timeout
-        while True:
-            try:
-                if os.name == 'nt':
-                    import msvcrt
-                    msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
-                else:
-                    import fcntl
-                    fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                break
-            except OSError:
-                if time.monotonic() >= deadline:
-                    raise ModelError('词库已有下载或管理操作进行中，请先查看 lexicon status') from None
-                time.sleep(0.02)
-        try:
-            yield
-        finally:
-            handle.seek(0)
-            if os.name == 'nt':
-                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
-            else:
-                fcntl.flock(handle, fcntl.LOCK_UN)
+    try:
+        with path.open('rb' if path.is_file() and path.stat().st_size else 'a+b') as handle:
+            with exclusive_lock(handle, wait_timeout):
+                yield
+    except ArtifactBusyError:
+        raise ModelError('词库已有下载或管理操作进行中，请先查看 lexicon status') from None
 
 
 def _idle(folder: Path) -> None:

@@ -2,7 +2,30 @@
 
 **模型要求**　仅支持 Gemini 4、GPT-6.3 Astra 及各自系列的后续版本。请先在宿主中选择模型，再安装 Skill。
 
-承意 CY-CharmYee 在 Windows 本机运行。可以使用 [GitHub 仓库](https://github.com/SENN-AI/CY-CharmYee)的源码或正式 Release 安装 ZIP。用户不需要预先安装 Python；安装器会尝试准备运行环境。单条视频优先由宿主直接听看，可能上传至宿主，按当前宿主能力直接听写。
+承意支持 Windows 和 macOS。两端共用一份源码和依赖清单，工作区、浏览器状态和虚拟环境各自保留在本机。
+
+## macOS
+
+示例使用开发分支 `feat/macos-dev`。若当前默认分支已包含 `scripts/invoke.sh`，克隆时可省略 `--branch feat/macos-dev`。在 Mac 安装 Git、Python 3.12 和含 ffprobe 的 FFmpeg。已装依赖可跳过第一行。已有仓库时直接进入仓库并切到对应分支。
+
+```sh
+brew install python@3.12 ffmpeg
+git clone --branch feat/macos-dev https://github.com/SENN-AI/CY-CharmYee.git
+cd CY-CharmYee
+./scripts/invoke.sh setup --link
+./scripts/invoke.sh guide
+./scripts/invoke.sh doctor
+```
+
+- `setup` 复用已登记工作区，新装默认 `~/CY-CharmYee-Data`。自选位置用 `./scripts/invoke.sh setup --link --workspace "$HOME/承意 工作区"`。请使用源码外的独立目录。登记文件为 `~/Library/Application Support/cy-charmyee/settings.json`。指定 `CY_STATE_DIR` 时后续命令沿用同一环境。
+- `setup` 在工作区创建 `.venv`，按锁定版本安装 Python 依赖，将 Chromium 装在 `.local/browsers`，环境检查通过后登记。首次需要联网。安装不会登录或启用收录。`doctor` 应返回 `environment_ready`，只说明本机依赖就绪。
+- `--link` 将 `~/.agents/skills/cy-charmyee` 链接到这份源码。自定义发现目录加 `--skills-root "$HOME/.claude/skills"`。有其他同名目标时保留并报错。只开发和测试可以省去 `--link`。宿主是否发现入口需开新会话核对，也可以直接指定本仓库 `SKILL.md`。
+- 代码改完，下次调用直接生效。更新前先用 `git status` 确认分支和本地修改，再 `git pull --ff-only`。依赖有变化时重跑 `./scripts/invoke.sh setup`。指南改动需让宿主重读。运行 `./scripts/invoke.sh test` 验证。Mac 不使用 Windows ZIP、`install.cmd` 或 `update --apply`。
+- 首次介绍见[引导](references/onboarding.md)。指南中的 `& $dyRun` 在 Mac 上换为 `./scripts/invoke.sh`。从其他目录使用绝对路径，例如 `"$HOME/.agents/skills/cy-charmyee/scripts/invoke.sh" kb context`。
+
+## Windows
+
+可以使用 [GitHub 仓库](https://github.com/SENN-AI/CY-CharmYee)的源码或正式 Release 安装 ZIP。用户不需要预先安装 Python；安装器会尝试准备运行环境。单条视频优先由宿主直接听看，可能上传至宿主，按当前宿主能力直接听写。
 
 1.6.0 起使用承意品牌，安装包名为 `cy-charmyee-windows-v<版本>.zip`，包内根目录及 `bundle.json` 的 `name` 均为 `cy-charmyee`。旧 v1.5.0 资产 `dyb-douyinbrain-windows-v1.5.0.zip` 保留原名；首次跨品牌迁移需运行新安装器，不能通过旧更新器直接安装新品牌包。详见[品牌迁移](references/brand-migration.md)和 [1.6.0 版本说明](docs/releases/v1.6.0.md)。
 
@@ -24,7 +47,7 @@ Agent 可使用已取得的 Release ZIP 或源码根目录；解压后找到同�
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File '.\scripts\install.ps1'
 ```
 
-套件一次安装总入口和六个子 Skill：源码及安装包将子 Skill 放在 `skills/`；安装后六个子 Skill 与总入口是同级独立目录，总入口内不保留嵌套的子入口，避免递归发现时重复显示。共用清单核对各入口的一致性。它们共用一套工作目录、配置与更新，不需逐个安装或配置；实际安装结果和自动发现情况须按本机及宿主验证。[套件说明](references/suite.md)列出名称和路由，单个子入口通过自己的 `guide` 定位共用运行时。
+新装只注册 `cy-charmyee`。转写、分析、下载、改写、归档和个人知识库由[主入口](SKILL.md)按需选择。运行 `scripts/invoke.ps1 guide` 可检查六份内部指南。升级时，已确认归属的旧入口先备份，再保留脚本转发。`suite_members` 只列公开入口，`script_bridges` 列出原有的承意子脚本目录。旧任务和已有授权范围不变。宿主仍显示旧列表时刷新技能或重启宿主，并检查是否另装了其他副本。
 
 ## 宿主与模型选择
 
@@ -69,7 +92,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File '.\scripts\install.ps1' 
 
 **旧品牌各版本均需运行一次新安装器，包括已具备更新功能的 1.1.0–1.5.0。** 从承意 1.6.0 包或对应源码根目录执行上方安装命令；保持同一 Windows 用户，沿用自定义的 `-Agent`、`-SkillsRoot` 等参数。已有单套登记无需重新传 `-Workspace` 或 `-StateDirectory`；使用过自定义状态位置的继续传原位置。不要先删除旧安装或工作区。
 
-安装器会发现 `dyb-douyinbrain` 或更早的 `douyin-brain` 登记，沿用原工作目录及其中的凭据和任务，备份原配置与旧 Skill，并将已确认归属的旧主入口和 `dyb-*` 子入口转为兼容入口。保留旧凭据，不再读取或要求配置语音密钥。
+安装器会发现 `dyb-douyinbrain` 或更早的 `douyin-brain` 登记，沿用原工作目录及其中的凭据和任务，备份原配置与旧 Skill，并将已确认归属的旧主入口和 `dyb-*` 子入口转为仅供旧脚本使用的转发目录。保留旧凭据，不再读取或要求配置语音密钥。
 
 新安装的状态目录为 `%LOCALAPPDATA%\cy-charmyee`；已有 `%LOCALAPPDATA%\dyb-douyinbrain\settings.json` 且没有新登记时沿用旧状态目录。`CY_*` 环境变量优先，旧 `DYB_*` 继续可用。用户工作目录、知识库目录和历史任务 ID 不因改名搬动。旧版更新器校验固定的产品 ID 和 ZIP 名称，首次跨品牌迁移由 Agent 运行新安装器；之后通过承意的 `update --apply` 更新。
 

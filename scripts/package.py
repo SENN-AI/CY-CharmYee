@@ -10,10 +10,10 @@ import re
 import uuid
 import zipfile
 from release_assets import REPOSITORY_URL
-from suite_manifest import validate_suite
+from suite_manifest import validate_routes
 
-EXCLUDED = {".venv", ".local", ".cache", "__pycache__", "runs", "outputs", ".git", ".scratch", ".trash", "tests", "dist", "exports"}
-SUFFIXES = {".md", ".py", ".ps1", ".cmd", ".txt", ".yaml", ".html", ".png", ".svg", ".json"}
+EXCLUDED = {".DS_Store", ".venv", ".local", ".cache", "__pycache__", "runs", "outputs", ".git", ".scratch", ".trash", "tests", "dist", "exports"}
+SUFFIXES = {".md", ".py", ".ps1", ".sh", ".cmd", ".txt", ".yaml", ".html", ".png", ".svg", ".json"}
 ROOT_FILES = {"SKILL.md", "INSTALL.md", "README.md", "LICENSE", "VERSION",
               "THIRD_PARTY_NOTICES.md", "CHANGELOG.md", "SECURITY.md", "SOURCE_OF_TRUTH.md",
               "CONTRIBUTING.md", "给Agent的安装提示词.txt"}
@@ -52,7 +52,10 @@ def make_manifest(skill: Path, version: str, payload=None) -> dict:
             "file_sha256": {p: hashlib.sha256(data).hexdigest() for p, data in sorted(payload.items())}}
     if 'assets/skill-suite.json' in payload:
         suite = json.loads(payload['assets/skill-suite.json'].decode('utf-8-sig'))
-        manifest['skill_suite'] = validate_suite(suite, payload)
+        # v2.0 updaters interpret skill_suite as mandatory sibling directories.
+        manifest['skill_routes'] = validate_routes(suite, payload)
+    elif 'scripts/suite-guard.ps1' in payload:
+        raise ValueError('Missing routing catalog')
     return manifest
 
 

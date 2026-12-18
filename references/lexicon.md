@@ -36,7 +36,7 @@
 | 校对稿与版本快照 | 原有 `runs/<任务>/` 目录 | 否，沿用现有登记机制 |
 | 本篇展示使用的成语例外 | `result.json` 的 `display.lexicon_exceptions` | 否，属于任务数据 |
 
-模型根目录沿用 `models.py` 的选择顺序：`CY_MODEL_DIR`、本机设置中的 `model_dir`、默认 `%LOCALAPPDATA%/cy-charmyee/models`。无需为每个工作区另下词表。
+模型根目录沿用 `models.py` 的选择顺序：`CY_MODEL_DIR`、本机设置中的 `model_dir`、Windows 默认 `%LOCALAPPDATA%/cy-charmyee/models`，macOS 默认 `~/Library/Application Support/cy-charmyee/models`。无需为每个工作区另下词表。
 
 个人词库、导入副本、纠错记忆、账号、话题、稿件及知识库标题只保存在本机，不上传、不提交到源码、不加入安装包。比对和学习在本机完成，不调用识别服务；需要公开词库时可能启动后台下载，下载只请求清单中的公开文件，不发送个人数据。备份工作区时可一并备份 `.local/lexicon`。
 
@@ -48,7 +48,7 @@
 
 首次展示本地转写、登记校对稿、补学或查询需要公开词库时，若尚未下载，会自动启动后台下载。本次不等待网络，照常降级处理，`tell_user` 说明“公开词库正在后台下载，下次起生效”。已有下载进程时不重复启动。后台失败或意外中断后才提示手动导入，也可用 `lexicon download` 显式重试。失败状态不会在每次使用时自动重复下载。`lexicon status` 仅查看状态，不启动下载。
 
-以下命令均接在已安装 Skill 的 `scripts/invoke.ps1` 后执行：
+以下命令均接在[对应系统的入口](runtime.md) 后执行：
 
 ```text
 lexicon status

@@ -50,7 +50,7 @@ def create(spec, root=ROOT):
         if not re.fullmatch(r'[a-z][a-z0-9_-]{0,39}', key) or key in seen:
             raise ValueError('步骤 ID 应唯一且使用小写英文、数字、下划线或连字符')
         if row.get('skill') not in members:
-            raise ValueError('步骤必须使用当前套件中的业务 Skill')
+            raise ValueError('步骤必须使用承意支持的内部模块标识')
         depends = row.get('depends_on', [])
         if not isinstance(depends, list) or any(not isinstance(x, str) or x not in seen for x in depends):
             raise ValueError('依赖应指向前面已定义的步骤')

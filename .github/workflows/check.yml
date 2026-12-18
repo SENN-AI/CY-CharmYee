@@ -61,9 +61,34 @@ jobs:
           name: windows-installation-package
           path: dist/*
           if-no-files-found: error
+  macos:
+    name: macOS / Python 3.12
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Prepare FFmpeg and isolated runtime
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: |
+          if ! command -v ffmpeg || ! command -v ffprobe; then brew install ffmpeg; fi
+          echo "CY_STATE_DIR=$RUNNER_TEMP/cy-mac/state" >> "$GITHUB_ENV"
+      - name: Validate source and checked-in manifest
+        run: python -B -X utf8 scripts/check_release.py
+      - name: Set up a linked checkout and verify media, browser and text delivery
+        run: python -B -X utf8 tests/smoke_mac.py
+      - name: Offline behavioral tests in the workspace environment
+        run: ./scripts/invoke.sh test
+      - name: Verify the checkout stayed clean
+        run: |
+          git diff --exit-code
+          test -z "$(git ls-files --others --exclude-standard)"
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: windows
+    needs: [windows, macos]
     permissions:
       contents: write
     runs-on: windows-latest

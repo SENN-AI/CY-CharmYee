@@ -16,12 +16,20 @@
 2. 交付后在源码仓库执行 `python -B -X utf8 tests/astra_benchmark.py <隔离工作区> <任务> --model <请求型号> --effort <请求档位>`。同时保存宿主能提供的实际运行回执，没返回的字段留空。`--legacy` 仅供首读流程引入前的对照组。
 3. 保留 12 处准确纠错、12 处正确原文零误改、无遗漏、无未决的基准。新例另建组。通过全量测试和安装冒烟后，再用未见样本核实新增能力。固定文本组不能证明音视频识别率或新领域收益。
 
+## 路由回归
+
+修改触发范围时，用同一份测试脚本分别执行 `python -B -X utf8 tests/routing_eval.py export <独立输入.json> <源码或解压根目录>`。给各自的独立评测会话只提供导出的说明和请求，按描述决定是否调用，再按要求顺序返回模块代码的 JSON 数组，不执行素材任务。将数组存为 UTF-8 JSON 后用同一份 `tests/routing_eval.py score <答案.json>` 计分。确认新旧输入题序一致。记录误触发、漏触发和多步骤次序，区分这组模拟判断与真实宿主发现、用户素材实测。
+
+## 跨平台开发
+
+[Mac 源码环境](../INSTALL.md#macos)和 Windows 共用运行时。PR 应验证两端，macOS 使用 `tests/smoke_mac.py` 在临时目录做源码链接、重复安装、离线浏览器、音视频和文稿交付验收，Windows 运行 `scripts/smoke_install.ps1`。只有 Windows 构建安装 ZIP。macOS 用户从 Git 拉取，不使用下方 Windows 安装包更新流程。
+
 ## 开分支并提交 PR
 
 1. 从当前 `main` 建立 `codex/...`、`feat/...` 或 `fix/...` 分支，完成改动并补充受影响的文档。
 2. 执行与改动相称的本地检查。安装包包含的源码或文档有变化时，即使暂不发布，也要运行 `python -B -X utf8 scripts/package.py --manifest-only` 更新 `bundle.json`；提交前确认清单包含预期文件且没有用户数据。
 3. 按[贡献指南](../CONTRIBUTING.md)创建 PR，说明改了什么、实际验证了什么，以及安装、配置或数据是否需要迁移。
-4. 等待 PR 的 `Windows / Python 3.12` 检查成功，保持分支相对 `main` 最新，处理所有待解决对话，再使用 squash 合并。
+4. 等待 PR 的 `Windows / Python 3.12` 与 `macOS / Python 3.12` 检查成功，保持分支相对 `main` 最新，处理所有待解决对话，再使用 squash 合并。
 
 当前 `main` 规则要求通过 PR、指定 Windows 检查、分支最新和对话解决；个人维护者没有额外的强制审批人数。仓库实际规则变化时，以 GitHub 当前设置为准。
 
@@ -89,7 +97,7 @@ python -B -X utf8 scripts/verify_release.py --archive '<本地 ZIP 路径>'
 3. 根据安装结果中的 `entrypoint` 运行 `doctor`，再用自己选择的一小段已有文稿等低影响任务检查实际功能。需要验证听音时，用已授权的材料检查实际听到的内容和缺段处理。
 4. 让 Agent 重新读取安装后的 `SKILL.md`，或开启新会话。已有对话不会因为文件更新就自动替换上下文中已加载的旧 Skill。
 
-旧入口会转为兼容入口，任务、凭据和知识库选择继续沿用。详见[品牌迁移](../references/brand-migration.md)；历史 Release 资产及标签保持原样。
+新版仅为旧入口保留脚本转发，任务、凭据和知识库选择继续沿用。详见[品牌迁移](../references/brand-migration.md)；历史 Release 资产及标签保持原样。
 
 ### 已安装承意 1.6.0 及以后
 

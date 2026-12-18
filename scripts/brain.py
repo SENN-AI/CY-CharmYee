@@ -10,8 +10,8 @@ from pathlib import Path
 from runtime.douyin_text.identity import env_value, state_root
 
 
-def main() -> int:
-    selector = argparse.ArgumentParser(add_help=False, exit_on_error=False)
+def select_workspace():
+    selector = argparse.ArgumentParser(add_help=False, exit_on_error=False, allow_abbrev=False)
     selector.add_argument("--workspace", type=Path)
     selector.add_argument("--session-id", help="Actual host chat ID, for one update notice per conversation")
     try:
@@ -24,9 +24,15 @@ def main() -> int:
         settings = state_root() / "settings.json"
         if settings.exists():
             workspace = json.loads(settings.read_text(encoding="utf-8-sig"))["workspace"]
+    return args, remaining, Path(workspace).expanduser().resolve() if workspace else None
+
+
+def main() -> int:
+    args, remaining, workspace = select_workspace()
     if not workspace:
-        raise ValueError("尚未登记工作区，请先选择 D、E 或 F 盘上的工作区并完成安装")
-    workspace = Path(workspace).expanduser().resolve()
+        if os.name == "nt":
+            raise ValueError("尚未登记工作区，请先选择 D、E 或 F 盘上的工作区并完成安装")
+        raise ValueError("尚未登记工作区，请先运行 ./scripts/invoke.sh setup")
     if os.name == "nt" and remaining[:1] in (["init"], ["workspace"]) and not (workspace / "config.json").exists():
         from ctypes import create_unicode_buffer, windll
         documents = create_unicode_buffer(260)
@@ -44,10 +50,20 @@ def main() -> int:
     if args.session_id:
         os.environ["CY_SESSION_ID"] = args.session_id
     os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(workspace / ".local/browsers")
-    links = Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData/Local"))) / "Microsoft/WinGet/Links"
-    os.environ["PATH"] = str(links) + os.pathsep + os.environ.get("PATH", "")
+    if os.name == "nt":
+        links = Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData/Local"))) / "Microsoft/WinGet/Links"
+        os.environ["PATH"] = str(links) + os.pathsep + os.environ.get("PATH", "")
     sys.dont_write_bytecode = True
     sys.path.insert(0, str(resource))
+    read_only = remaining[:1] == ['search'] and '--read-only' in remaining
+    if remaining[:2] == ['decide', 'routes']:
+        read_only = True
+    if remaining[:1] == ['kb'] and remaining[1:2] in (
+            ['audit'], ['preview'], ['sources'], ['govern'], ['experience'], ['history'], ['sync-check'], ['sync-adapter']):
+        read_only = True
+    if remaining and remaining[0] != 'init' and not read_only:
+        from douyin_text.auto_index import refresh
+        refresh(workspace)
     if remaining and remaining[0] == 'listen':
         from douyin_text.listen import main as listen
         return listen(remaining[1:])
@@ -69,6 +85,9 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    # Redirected JSON uses the same encoding regardless of the Windows console code page.
+    if not sys.stdout.isatty():
+        sys.stdout.reconfigure(encoding="utf-8")
     try:
         raise SystemExit(main())
     except (ValueError, RuntimeError, KeyError, OSError, argparse.ArgumentError) as exc:

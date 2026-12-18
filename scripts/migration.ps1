@@ -45,8 +45,16 @@ function Get-CyMigrationPlan([string]$StateRoot, [string]$SkillsPath, [string]$R
     # Do not adopt unrelated legacy code when the caller explicitly selects a new workspace.
     if ($record) {
         foreach ($alias in $aliases) {
-            if (Test-Path -LiteralPath (Join-Path $alias 'SKILL.md')) {
-                if ($candidates.Count -eq 1 -or $record.legacy_skills -contains $alias) { $record.legacy_skills += $alias }
+            if (-not (Test-Path -LiteralPath (Join-Path $alias 'SKILL.md'))) { continue }
+            $resolved = Resolve-CyDirectory $alias
+            if ($record.legacy_skills -contains $alias -or $record.legacy_skills -contains $resolved) { continue }
+            if ($candidates.Count -ne 1) { continue }
+            # A matching directory name alone does not establish ownership of a legacy skill.
+            if (Test-Path -LiteralPath (Join-Path $resolved '.cy-compat.json')) {
+                $record.legacy_skills += $alias
+            } elseif ((Split-Path -Leaf $resolved) -eq 'dyb-douyinbrain' -and
+                      (Test-Path -LiteralPath (Join-Path $resolved 'bundle.json'))) {
+                $record.legacy_skills += $alias
             }
         }
         $record.legacy_skills = @($record.legacy_skills | Select-Object -Unique)
@@ -107,20 +115,44 @@ function Backup-CyMigration([hashtable]$Plan, [string]$StateRoot) {
     $Plan.backup = $folder
 }
 
+function Write-CyForwarder([string]$Directory, [string]$Target, [string]$StateRoot, [string]$Name) {
+    New-Item -ItemType Directory -Path (Join-Path $Directory 'scripts') -Force | Out-Null
+    $module = if ($Name -in @('douyin-brain','dyb-douyinbrain')) { 'cy-charmyee' } else { $Name -replace '^dyb-', 'cy-' }
+    $entry = (Join-Path $Target 'scripts\invoke.ps1').Replace("'","''")
+    $guide = (Join-Path $Target 'scripts\member-entry.ps1').Replace("'","''")
+    $forward = @"
+param([Parameter(ValueFromRemainingArguments=`$true)][string[]]`$BrainArgs)
+`$ErrorActionPreference = 'Stop'
+`$env:CY_STATE_DIR = '$($StateRoot.Replace("'","''"))'
+if (`$BrainArgs.Count -eq 1 -and `$BrainArgs[0] -eq 'guide') {
+    & '$guide' -Module '$module'
+} else {
+    & '$entry' @BrainArgs
+}
+exit `$LASTEXITCODE
+"@
+    [IO.File]::WriteAllText((Join-Path $Directory 'scripts\invoke.ps1'), $forward, [Text.UTF8Encoding]::new($true))
+}
+
 function Register-CyLegacyAliases([hashtable]$Plan, [string]$Target, [string]$StateRoot) {
     if (-not $Plan.selected) { return }
     $seen = @{}
     foreach ($alias in $Plan.selected.legacy_skills) {
-        if (-not (Test-Path -LiteralPath (Join-Path $alias 'SKILL.md'))) { continue }
         $path = Resolve-CyDirectory $alias
+        if (-not (Test-Path -LiteralPath (Join-Path $path 'SKILL.md'))) { continue }
         if ($seen.ContainsKey($path)) { continue }
         $seen[$path] = $true
         $name = Split-Path -Leaf $path
         if ($name -notin @('douyin-brain','dyb-douyinbrain','dyb-transcribe','dyb-analyze','dyb-download','dyb-write','dyb-knowledge','dyb-vault')) {
             throw 'Legacy alias target has an unexpected name; it was preserved.'
         }
-        $destination = if ($name -in @('douyin-brain','dyb-douyinbrain')) { $Target }
-                       else { Join-Path (Split-Path -Parent $Target) ($name -replace '^dyb-', 'cy-') }
+        $compat = Join-Path $path '.cy-compat.json'
+        if (Test-Path -LiteralPath $compat) {
+            $identity = Get-Content -LiteralPath $compat -Raw -Encoding UTF8 | ConvertFrom-Json
+            $previous = Join-Path (Split-Path -Parent $Target) ($name -replace '^dyb-', 'cy-')
+            if ($identity.product -ne 'cy-charmyee' -or $identity.legacy_name -ne $name -or
+                $identity.target -notin @($Target, $previous)) { throw ('旧转发入口归属不一致，已保留：' + $path) }
+        }
         if (Test-Path -LiteralPath (Join-Path $path '.git')) { throw '源码仓库不能转换为兼容入口；请使用独立安装目录。' }
         $parent = [IO.Path]::GetFullPath((Split-Path -Parent $path))
         if ((Split-Path -Parent $path) -ne $parent) { throw 'Legacy path is outside its recorded parent.' }
@@ -131,9 +163,10 @@ function Register-CyLegacyAliases([hashtable]$Plan, [string]$Target, [string]$St
         $dataInside = $Plan.workspace -eq $path -or $Plan.workspace.StartsWith($path.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)
         $entryFiles = @('SKILL.md', 'scripts\invoke.ps1', '.cy-compat.json', 'agents\openai.yaml')
         if ($dataInside) {
-            # Legacy portable installs can keep their workspace inside the Skill.
-            # Preserve that directory and back up only the two forwarding entries.
+            # Retire the discovery file without moving the embedded workspace.
+            New-Item -ItemType Directory -Path $backup -ErrorAction Stop | Out-Null
             foreach ($relative in $entryFiles) {
+                if ($relative -eq 'SKILL.md') { continue }
                 $original = Join-Path $path $relative
                 if (Test-Path -LiteralPath $original -PathType Leaf) {
                     $saved = Join-Path $backup $relative
@@ -141,24 +174,16 @@ function Register-CyLegacyAliases([hashtable]$Plan, [string]$Target, [string]$St
                     Copy-Item -LiteralPath $original -Destination $saved
                 }
             }
+            Move-Item -LiteralPath (Join-Path $path 'SKILL.md') -Destination (Join-Path $backup 'SKILL.md')
         } else {
             # Rename the directory as one unit. Move-Item can recursively move some
             # files before failing on a locked file, leaving no complete original.
             [IO.Directory]::Move($path, $backup)
         }
         try {
-            New-Item -ItemType Directory -Path (Join-Path $path 'scripts') -Force | Out-Null
-            $skill = "---`nname: $name`ndescription: Legacy compatibility entry. Use the corresponding CY-CharmYee Skill for new requests.`n---`n`nRead [承意 CY-CharmYee]($($destination.Replace('\','/'))/SKILL.md) and follow that installed Skill. Invoke scripts/invoke.ps1 here to use the same workspace, credentials and tasks. Regular acquisition stays headless and never starts Computer Use.`n"
-            [IO.File]::WriteAllText((Join-Path $path 'SKILL.md'), $skill, [Text.UTF8Encoding]::new($false))
-            $entry = Join-Path $destination 'scripts\invoke.ps1'
-            $forward = 'param([Parameter(ValueFromRemainingArguments=$true)][string[]]$BrainArgs)' + "`n" +
-                '$ErrorActionPreference = ''Stop''' + "`n" +
-                ('$env:CY_STATE_DIR = ''' + $StateRoot.Replace("'","''") + "'`n") +
-                ('& ''' + $entry.Replace("'","''") + ''' @BrainArgs') + "`nexit `$LASTEXITCODE`n"
-            [IO.File]::WriteAllText((Join-Path $path 'scripts\invoke.ps1'), $forward, [Text.UTF8Encoding]::new($true))
-            @{product='cy-charmyee';legacy_name=$name;target=$destination} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $path '.cy-compat.json') -Encoding UTF8
-            New-Item -ItemType Directory -Path (Join-Path $path 'agents') -Force | Out-Null
-            [IO.File]::WriteAllText((Join-Path $path 'agents\openai.yaml'), "policy:`n  allow_implicit_invocation: false`n", [Text.UTF8Encoding]::new($false))
+            Write-CyForwarder $path $Target $StateRoot $name
+            $entry = Join-Path $Target 'scripts\invoke.ps1'
+            @{product='cy-charmyee';legacy_name=$name;target=$Target} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $path '.cy-compat.json') -Encoding UTF8
             $Plan.aliases += @{path=$path;backup=$backup;entrypoint=$entry;workspace_preserved_in_place=$dataInside}
         } catch {
             # Preserve the failed bridge and restore the verified original directory.

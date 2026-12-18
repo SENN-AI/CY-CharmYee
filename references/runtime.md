@@ -1,20 +1,21 @@
 # 运行命令与状态
 
-`$dyRun` 指当前 Skill 的 `scripts/invoke.ps1`。按返回的 `workspace` 解析相对路径。`<task>` 使用真实 ID。
+Windows 用当前 Skill 的 `scripts/invoke.ps1`。Mac 用 `scripts/invoke.sh`，将下文和其他指南的 `& $dyRun` 换成 `"$dyRun"`，例如 `dyRun="$HOME/.agents/skills/cy-charmyee/scripts/invoke.sh"` 后执行 `"$dyRun" doctor`。按返回的 `workspace` 解析相对路径。`<task>` 使用真实 ID。
 
 ## 单条视频
 
-抖音分享或本地路径直接交给 `listen --emit`，后续复用返回的 `file`。仅当需要先看画面或下载原片时用 `direct`。只需声音时不要先上传整片或拆出音频文件。宿主接收声音可能上传内容，仅在允许时使用。用户要求完全离线时只用确认为本地的宿主，否则说明限制。若已有上传的附件引用，用同一引用请求指定区间的声音，把返回的 audio 块逐个传给宿主。
+抖音分享或本地路径直接交给 `listen --emit`，后续复用返回的 `file`。只需画面或单条原片时用 `direct <链接或路径>`，核对返回的 `file`，按要求另存后交付，画质只报实际核实值，不听写。主页批量下载见[独立下载](creator.md#独立下载主页视频)。只需声音时不要先上传整片或拆出音频文件。宿主接收声音可能上传内容，仅在允许时使用。用户要求完全离线时只用确认为本地的宿主，否则说明限制。若已有上传的附件引用，用同一引用请求指定区间的声音，把返回的 audio 块逐个传给宿主。
 
 ### Codex 直听
 
-有 `functions.exec` 时每次只传一段。下例换成真实入口和本地绝对路径。在 JavaScript 内拼接 PowerShell 参数前先转义单引号。工具结果只输出时间和音频，勿把编码文本打印到聊天或写入回执。
+有 `functions.exec` 时每次只传一段。下例换成真实入口和本地绝对路径。例子根据入口后缀选择 PowerShell 或 macOS 默认 shell 的单引号转义。工具结果只输出时间和音频，勿把编码文本打印到聊天或写入回执。
 
 ```js
 const call = async (run, file, start = 0, seconds = 55) => {
-  const q = s => "'" + String(s).replaceAll("'", "''") + "'"
+  const win = run.endsWith(".ps1")
+  const q = s => "'" + String(s).replaceAll("'", win ? "''" : "'\\''") + "'"
   const r = await tools.exec_command({
-    cmd: "& " + q(run) + " listen " + q(file) + " --start " + Number(start) + " --seconds " + Number(seconds) + " --emit",
+    cmd: (win ? "& " : "") + q(run) + " listen " + q(file) + " --start " + Number(start) + " --seconds " + Number(seconds) + " --emit",
     max_output_tokens: 900000, yield_time_ms: 30000
   })
   if (r.exit_code !== 0) throw Error("检查输入路径、音轨及工具状态，未取得完整声音")
@@ -52,4 +53,4 @@ $dyRun = '<skill>\scripts\invoke.ps1'
 
 ## 版本检查与升级
 
-用户要求更新才执行 `& $dyRun update --apply`，成功后重读新版入口。详情读[更新](updates.md)。
+Mac 源码按[安装指南](../INSTALL.md#macos)拉取当前分支。Windows 安装版仅在用户要求更新时执行 `& $dyRun update --apply`，成功后重读新版入口。详情读[更新](updates.md)。

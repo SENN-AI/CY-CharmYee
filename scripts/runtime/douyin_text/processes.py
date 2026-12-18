@@ -1,10 +1,11 @@
-"""Own and cancel only our background acquisition process tree on Windows."""
+"""Own acquisition workers using Windows Job Objects or separate POSIX process groups."""
 from __future__ import annotations
 
 import ctypes
 from ctypes import wintypes
 import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import time
@@ -48,6 +49,11 @@ def _process_birth(pid: int) -> str | None:
             return _birth(api, handle)
         finally:
             api.CloseHandle(handle)
+    if sys.platform == 'darwin':
+        info = subprocess.run(['/bin/ps', '-p', str(pid), '-o', 'state=', '-o', 'lstart='],
+                              env={**os.environ, 'LC_ALL': 'C'}, capture_output=True, text=True)
+        fields = info.stdout.split(None, 1)
+        return fields[1].strip() if len(fields) == 2 and not fields[0].startswith('Z') else None
     try:
         fields = Path(f'/proc/{pid}/stat').read_text().rsplit(')', 1)[1].split()
         return fields[19] if fields[0] != 'Z' else None
@@ -161,6 +167,36 @@ class Job:
             self.handle = None
 
 
+def _group_members(group: int) -> set[int]:
+    output = subprocess.check_output(['/bin/ps', '-axo', 'pid=,pgid=,state='], text=True, timeout=3)
+    return {int(pid) for pid, pgid, state in map(str.split, output.splitlines())
+            if int(pgid) == group and not state.startswith('Z')}
+
+
+def _stop_group(process) -> dict:
+    # Only signal the private session created by this Popen. Never use a PID from task data.
+    group = process.pid
+    members = _group_members(group)
+    process.stdin.close()
+    remaining = members
+    for sig, seconds in ((None, .25), (signal.SIGTERM, .5), (signal.SIGKILL, 2)):
+        if sig is not None and remaining:
+            try:
+                os.killpg(group, sig)
+            except ProcessLookupError:
+                pass
+        deadline = time.monotonic() + seconds
+        while remaining and time.monotonic() < deadline:
+            time.sleep(.025)
+            remaining = _group_members(group)
+            members.update(remaining)
+        if not remaining:
+            break
+    if remaining:
+        raise RuntimeError('本次获取子进程未结束，停止调度后续素材')
+    return {'total_processes': len(members), 'active_processes': len(remaining), 'scope': 'process_group'}
+
+
 class Worker:
     """Reusable child; stdin handshake prevents spawning before Job assignment."""
     def __init__(self, log: Path, command: list[str] | None = None, *, low_priority: bool = False):
@@ -172,19 +208,27 @@ class Worker:
     def start(self):
         self.log.parent.mkdir(parents=True, exist_ok=True)
         self.stream = self.log.open('ab')
-        self.job = Job()
+        if os.name == 'nt':
+            self.job = Job()
         env = {k: v for k, v in os.environ.items() if not k.startswith('DOUBAO_ASR_')}
         env['PYTHONPATH'] = str(Path(__file__).resolve().parent.parent)
         env['CY_UPDATE_CHECK'] = '0'
         flags = HIDDEN | (subprocess.BELOW_NORMAL_PRIORITY_CLASS if os.name == 'nt' and self.low_priority else 0)
-        self.process = subprocess.Popen(self.command, stdin=subprocess.PIPE, stdout=self.stream,
-            stderr=subprocess.STDOUT, env=env, creationflags=flags, cwd=Path(__file__).resolve().parent.parent)
         try:
-            self.job.assign(self.process)
+            self.process = subprocess.Popen(self.command, stdin=subprocess.PIPE, stdout=self.stream,
+                stderr=subprocess.STDOUT, env=env, creationflags=flags, start_new_session=os.name != 'nt',
+                cwd=Path(__file__).resolve().parent.parent)
+            if self.job:
+                self.job.assign(self.process)
         except Exception:
-            self.process.kill()
-            self.process.wait(timeout=5)
-            self.close()
+            if self.process:
+                self.process.kill()
+                self.process.wait(timeout=5)
+                self.process.stdin.close()
+            if self.job:
+                self.job.close()
+            self.stream.close()
+            self.process = self.job = self.stream = None
             raise
 
     def run(self, data: dict, folder: Path, timeout: float = 90) -> dict:
@@ -211,11 +255,14 @@ class Worker:
         try:
             if self.job:
                 self.receipts.append(self.job.stop())
-                self.job.close()
+            elif self.process:
+                self.receipts.append(_stop_group(self.process))
             if self.process:
                 self.process.wait(timeout=5)
                 self.process.stdin.close()
         finally:
+            if self.job:
+                self.job.close()
             if self.stream:
                 self.stream.close()
             self.process = self.job = self.stream = None

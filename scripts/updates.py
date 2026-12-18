@@ -215,7 +215,9 @@ def restore_suite(source: Path, skill: Path, state: Path, result: dict, old_vers
 def apply_update(skill: Path, state: Path, workspace: Path) -> dict:
     skill, state, workspace = skill.resolve(), state.resolve(), workspace.resolve()
     if (skill / ".git").exists():
-        raise ValueError("This is a source checkout. Follow docs/RELEASING.md; do not overwrite it with an installation ZIP.")
+        raise ValueError("这是 Git 源码目录（source checkout），请先检查本地更改，再使用 git pull --ff-only 更新当前分支。")
+    if os.name != "nt" and (skill / "scripts/invoke.sh").is_file():
+        raise ValueError("macOS 请在源码仓库更新，不能使用 Windows 安装包。")
     if skill.name != "cy-charmyee" or workspace == skill or workspace.is_relative_to(skill) or skill.is_relative_to(workspace):
         raise ValueError("The installed Skill and its workspace must be separate")
     settings = json.loads((state / "settings.json").read_text(encoding="utf-8-sig"))

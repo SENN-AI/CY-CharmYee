@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 import time
+import unittest
 from unittest.mock import patch
 
 import support  # noqa: F401
@@ -13,6 +14,14 @@ from douyin_text.processes import Worker, HIDDEN
 
 
 class ProcessTests(WorkspaceCase):
+    def test_process_birth_identifies_current_worker_and_rejects_stale_records(self):
+        pid = os.getpid()
+        birth = processes._process_birth(pid)
+        self.assertTrue(birth)
+        self.assertTrue(processes.alive({'pid': pid, 'process_birth': birth}))
+        self.assertFalse(processes.alive({'pid': pid, 'process_birth': birth + '-stale'}))
+
+    @unittest.skipUnless(os.name == 'nt', 'Windows process handles')
     def test_mismatched_creation_time_refuses_termination_on_the_checked_handle(self):
         with patch.object(processes, '_kernel') as kernel, \
              patch.object(processes, '_birth', return_value='reused-birth') as birth:
@@ -31,7 +40,7 @@ class ProcessTests(WorkspaceCase):
 from pathlib import Path
 for line in sys.stdin:
     data=json.loads(Path(line.strip()).read_text(encoding='utf-8'))
-    child=subprocess.Popen([sys.executable,'-c','import time;time.sleep(60)'],creationflags=0x08000000)
+    child=subprocess.Popen([sys.executable,'-c','import time;time.sleep(60)'],creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
     time.sleep(data.get('delay',0))
     target=Path(data['response_file'])
     temp=target.with_suffix('.tmp')

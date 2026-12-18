@@ -1,6 +1,10 @@
 ﻿param([Parameter(ValueFromRemainingArguments=$true)][string[]]$BrainArgs)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'paths.ps1')
+if ($BrainArgs.Count -eq 1 -and $BrainArgs[0] -eq 'guide') {
+    & (Join-Path $PSScriptRoot 'member-entry.ps1')
+    exit $LASTEXITCODE
+}
 . (Join-Path $PSScriptRoot 'suite-guard.ps1')
 $null = Assert-CySuiteAvailable (Split-Path -Parent $PSScriptRoot)
 $settingsPath = Join-Path (Get-CyStateRoot) 'settings.json'

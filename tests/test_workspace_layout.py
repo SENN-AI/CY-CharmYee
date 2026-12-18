@@ -84,7 +84,7 @@ class WorkspaceLayout(unittest.TestCase):
         command = [sys.executable, '-B', '-X', 'utf8', str(SKILL_ROOT / 'scripts/brain.py'), 'init', '--register']
         result = subprocess.run(command, capture_output=True, env=self.env, timeout=30)
         self.assertNotEqual(0, result.returncode)
-        self.assertIn('D、E 或 F', json.loads(result.stdout)['error'])
+        self.assertIn('D、E 或 F' if os.name == 'nt' else 'invoke.sh setup', json.loads(result.stdout)['error'])
         self.assertFalse((self.base / 'profile/Documents').exists())
         self.assertFalse((self.base / 'state/settings.json').exists())
 

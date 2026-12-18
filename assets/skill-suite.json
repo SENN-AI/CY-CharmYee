@@ -1,30 +1,30 @@
 {
-  "schema": 1,
+  "schema": 2,
   "product": "cy-charmyee",
   "members": [
     {
       "name": "cy-transcribe",
-      "source": "skills/cy-transcribe"
+      "source": "references/runtime.md"
     },
     {
       "name": "cy-analyze",
-      "source": "skills/cy-analyze"
+      "source": "references/analysis.md"
     },
     {
       "name": "cy-download",
-      "source": "skills/cy-download"
+      "source": "references/creator.md"
     },
     {
       "name": "cy-write",
-      "source": "skills/cy-write"
+      "source": "references/content-writing.md"
     },
     {
       "name": "cy-knowledge",
-      "source": "skills/cy-knowledge"
+      "source": "references/knowledge.md"
     },
     {
       "name": "cy-vault",
-      "source": "skills/cy-vault"
+      "source": "references/personal-vault.md"
     }
   ]
 }

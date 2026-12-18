@@ -15,22 +15,19 @@ function Assert-CySuiteAvailable([string]$SharedRoot) {
     }
     $manifest = Get-Content -LiteralPath (Join-Path $SharedRoot 'bundle.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     if ($manifest.name -ne 'cy-charmyee') { throw '共享入口身份不一致。' }
-    if (-not (Test-Path -LiteralPath (Join-Path $SharedRoot '.cy-suite.json'))) { return $manifest }
-    $manifestHash = Get-CyFileHash (Join-Path $SharedRoot 'bundle.json')
-    if ((Get-Content -LiteralPath (Join-Path $SharedRoot 'VERSION') -Raw).Trim() -ne $manifest.version) { throw '共享程序版本与清单不一致。' }
-    foreach ($member in $manifest.skill_suite.members) {
-        $target = Join-Path (Split-Path -Parent $SharedRoot) $member.name
-        $marker = Get-Content -LiteralPath (Join-Path $target '.cy-member.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-        if ($marker.product -ne 'cy-charmyee' -or $marker.name -ne $member.name -or
-            $marker.version -ne $manifest.version -or $marker.manifest_sha256 -ne $manifestHash) { throw ('子 Skill 版本不一致：' + $member.name) }
-        $prefix = $member.source + '/'
-        foreach ($item in $manifest.file_sha256.PSObject.Properties) {
-            if ($item.Name.StartsWith($prefix)) {
-                $file = Join-Path $target $item.Name.Substring($prefix.Length)
-                if (-not (Test-Path -LiteralPath $file -PathType Leaf) -or (Get-CyFileHash $file) -ne $item.Value) {
-                    throw ('子 Skill 文件缺失或已改变，请重新安装整套程序：' + $member.name)
-                }
-            }
+    $markerPath = Join-Path $SharedRoot '.cy-suite.json'
+    if (-not (Test-Path -LiteralPath $markerPath)) { return $manifest }
+    $marker = Get-Content -LiteralPath $markerPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($marker.product -ne $manifest.name -or $marker.name -ne $manifest.name -or
+        $marker.version -ne $manifest.version -or $marker.manifest_sha256 -ne (Get-CyFileHash (Join-Path $SharedRoot 'bundle.json')) -or
+        (Get-Content -LiteralPath (Join-Path $SharedRoot 'VERSION') -Raw).Trim() -ne $manifest.version) {
+        throw '承意主入口版本或清单不一致。'
+    }
+    $required = @('SKILL.md','agents/openai.yaml','assets/skill-suite.json','references/suite.md') + @($manifest.skill_routes.members.source)
+    foreach ($name in $required) {
+        $file = Join-Path $SharedRoot $name
+        if (-not (Test-Path -LiteralPath $file -PathType Leaf) -or (Get-CyFileHash $file) -ne $manifest.file_sha256.$name) {
+            throw ('承意入口或模块指南缺失或已改变，请重新安装：' + $name)
         }
     }
     return $manifest

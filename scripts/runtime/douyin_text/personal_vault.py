@@ -15,6 +15,7 @@ import tempfile
 import time
 from urllib.parse import quote, unquote
 
+from .identity import ENTRYPOINT
 from .common import ROOT, SKILL_ROOT, artifact_lock, config, digest, inside, now, read_json, relative, write_json
 
 RULES = ('AGENTS.md', 'SCHEMA.md', 'SOURCE_OF_TRUTH.md')
@@ -154,10 +155,13 @@ def indexed_files(vault):
     index = vault / 'index.md'
     if not index.is_file():
         return set()
-    from .library import safe_path, wiki_pages
-    if index.is_symlink() or index.is_junction():
+    if index.is_symlink() or index.is_junction() or index.stat().st_nlink != 1:
         raise ValueError('不能通过链接读取库索引。')
-    text = index.read_text(encoding='utf-8-sig')
+    return linked_files(vault, index.read_text(encoding='utf-8-sig'))
+
+
+def linked_files(vault, text):
+    from .library import safe_path, wiki_pages
     found = set(wiki_pages(vault, text))
     # Accept Markdown titles, angle-wrapped destinations and parentheses in names.
     pattern = r'''\[[^\]]*\]\(\s*(?:<([^>]+)>|((?:[^\s()]|\([^()]*\))+))(?:\s+(?:"[^"]*"|'[^']*'|\([^()]*\)))?\s*\)'''
@@ -253,8 +257,8 @@ def _plain_target_path(value, target):
         raise ValueError('知识库保存文字材料；媒体和凭据留在工作区')
     vault = Path(value['vault_root'])
     destination = inside(vault, path)
-    protected = {(vault / name).resolve() for name in (*RULES, 'index.md', '使用说明.md')}
-    if path.parts[0].startswith('.') or destination in protected:
+    protected = {(vault / name).resolve().as_posix().casefold() for name in (*RULES, 'index.md', '使用说明.md')}
+    if path.parts[0].startswith('.') or destination.as_posix().casefold() in protected:
         raise ValueError('材料写入不能替换知识库规则或索引')
     return destination
 
@@ -414,7 +418,7 @@ def install_hook(root, value, path):
         raise ValueError('该入口已经连接另一个知识库工作区；先核对用途，避免混用资料')
     newline = '\r\n' if '\r\n' in text else '\n'
     block = '\n'.join([HOOK_START, '## 个人知识库', owner,
-        f"日常生活、工作、学习相关任务先读 <{(SKILL_ROOT / 'references/personal-vault.md').as_posix()}>，再通过 <{(SKILL_ROOT / 'scripts/invoke.ps1').as_posix()}> --workspace '{root.as_posix()}' kb context --query '<当前任务关键词>' 获取相关资料。",
+        f"日常生活、工作、学习相关任务先读 <{(SKILL_ROOT / 'references/personal-vault.md').as_posix()}>，再通过 <{(SKILL_ROOT / ENTRYPOINT).as_posix()}> --workspace '{root.as_posix()}' kb context --query '<当前任务关键词>' 获取相关资料。",
         '命令提示有新版时，在本会话首次交付中明确告诉用户当前版本、新版及更新口令；仅有工具输出不算已提醒。同一会话不重复，新的会话仍提醒，继续完成原任务，不自动安装。',
         '明确任务先完成交付，不强制采访；再按开启范围积累明确个人信息、成果或反馈，必要时提醒其他未开始方向；暂停或拒绝的主题不催问。普通聊天不全量归档；不保存、暂停和目标库现行规则优先。',
         '个人档案只记录用户明确事实或纠正；第三方经历不能当成用户背景。该指令由 Agent 在对话中执行，不是后台事件服务。', HOOK_END]).replace('\n', newline)
@@ -528,12 +532,17 @@ def status(root=ROOT):
     pending_domains = value.get('pending_domains', [d for d in DOMAINS
         if d not in modules and d not in {canonical_domain(x) for x in value.get('disabled_modules', [])}])
     # Existing profile and indexed material count as evidence; empty domain folders do not.
-    indexed = indexed_files(Path(value['vault_root']))
-    for domain, folder in DOMAIN_DIRS.items():
-        if any(path.is_relative_to(Path(value['vault_root']) / folder) for path in indexed):
-            started.setdefault(domain, {'reason': 'existing_indexed_material'})
-    profile_path = profile_reference(value)[0]
-    if profile_path.is_file():
+    from . import auto_index
+    policy = auto_index.policy_for(root, value)
+    if policy:
+        populated = set(auto_index.permitted_pages(root, policy).values())
+    else:
+        indexed = indexed_files(Path(value['vault_root']))
+        populated = {domain for domain, folder in DOMAIN_DIRS.items()
+                     if any(path.is_relative_to(Path(value['vault_root']) / folder) for path in indexed)}
+    for domain in populated:
+        started.setdefault(domain, {'reason': 'existing_indexed_material'})
+    if 'life' in modules and profile_reference(value)[0].is_file():
         started.setdefault('life', {'reason': 'existing_profile'})
     for key in value.get('fields', {}):
         fact = value['fields'][key]
@@ -633,7 +642,7 @@ def configure(root=ROOT, *, module=None, disable_module=None, pause=None, resume
     return status(root)
 
 
-def stage(manifest, root=ROOT, *, profile=False, explicit_save=False):
+def stage(manifest, root=ROOT, *, profile=False, explicit_save=False, decision_scope=None):
     module, task = manifest.get('module'), manifest.get('task')
     if not isinstance(task, str) or not task.strip():
         raise ValueError('保存任务需要稳定的 task 标识')
@@ -660,8 +669,10 @@ def stage(manifest, root=ROOT, *, profile=False, explicit_save=False):
         target = projected_target
         if expected != '-':
             expected = projected_expected
+        if decision_scope is not None and target != item['target']:
+            raise ValueError('决定目标存在迁移映射，请先核对实际位置。')
         target = scoped_target(value, module, target, profile=profile,
-                               preserve_existing=requested_destination.is_file() or expected != '-')
+                               preserve_existing=decision_scope is not None or requested_destination.is_file() or expected != '-')
         destination = write_target_path(value, target)
         vault = Path(value['vault_root'])
         personal_dirs = [vault / label / '个人档案' for label in DOMAIN_DIRS.values()]
@@ -729,14 +740,23 @@ def stage(manifest, root=ROOT, *, profile=False, explicit_save=False):
               'title': manifest.get('title', task), 'status': 'pending', 'files': rows}
     if explicit_save:
         record['explicit_save'] = True
+    if decision_scope is not None:
+        record['decision_scope'] = decision_scope
     write_json(existing, record)
     return record
 
 
-def write_index(vault, catalog, *, value=None):
+def write_index(vault, catalog, *, value=None, root=None):
     path = vault / 'index.md'
     if value:
         guard_profile_write(value, path)
+    if root and value:
+        from . import auto_index
+        policy = auto_index.policy_for(root, value)
+        if policy:
+            # This index has a signed generated section. Mixing two writers invalidates it.
+            auto_index._update(path, auto_index._scan(policy, {}))
+            return digest(path)
     previous = path.read_bytes() if path.is_file() else b''
     text = previous.decode('utf-8-sig')
     links = [f"- [{r['target']}]({quote(r['target'], safe='/')}) — {r['role']}" for r in catalog.values()]
@@ -781,12 +801,19 @@ def apply(ident, root=ROOT, *, external=False):
                         return {**record, 'status': 'awaiting_target_writer', 'historical_status': 'saved',
                                 'error': '先按目标库入口修复当前索引；历史回执未改变'}
                     catalog_path = runtime / 'catalog.json'
-                    write_index(vault, read_json(catalog_path), value=value)
+                    write_index(vault, read_json(catalog_path), value=value, root=root)
                 return {**record, 'current_verified': True, 'current_files': [
                     {k: row[k] for k in ('target', 'sha256', 'role')} for row in projected]}
             for row in record['files']:
                 if digest(inside(root, row['snapshot'])) != row['sha256']:
                     raise ValueError('待写入快照已改变')
+                if 'decision_scope' in record:
+                    from . import decisions
+                    scope = decisions.check_target(root, value, record['module'], row['target'],
+                                                   inside(root, row['snapshot']).read_bytes(),
+                                                   new=row['expected_sha256'] == '-')
+                    if scope != record['decision_scope'] or target_path(value, row['target']) != vault / row['target']:
+                        raise ValueError('决定目录、授权或索引规则已变化，请重新核对。')
                 actual = file_hash(target_path(value, row['target']))
                 if external and actual != row['sha256']:
                     raise ValueError('目标文件尚未写入或内容不一致：' + row['target'])
@@ -809,7 +836,7 @@ def apply(ident, root=ROOT, *, external=False):
                     if row['target'] != '@profile':
                         catalog[row['target']] = {k: row[k] for k in ('target', 'role', 'sha256', 'sources')}
                 write_json(catalog_path, catalog)
-                index_hash = write_index(vault, catalog, value=value)
+                index_hash = write_index(vault, catalog, value=value, root=root)
             else:
                 index = vault / 'index.md'
                 indexed = indexed_files(vault)
@@ -1064,9 +1091,13 @@ def context(root=ROOT, *, query='', task=None):
     vault = Path(value['vault_root'])
     result['save_this_task'] = bool(result['modules']) and not value['collection_paused'] and task not in value['temporary_tasks']
     result['rule_files'] = [str(vault / name) for name in (*RULES, 'index.md') if (vault / name).is_file()]
-    profile = profile_reference(value)[0]
-    result['profile'] = profile_context(profile, read_only=external_profile(value) is not None)
-    result['profile_supplement'] = profile_context(supplement_reference(value)[0], read_only=False)
+    if 'life' in result['modules']:
+        profile = profile_reference(value)[0]
+        result['profile'] = profile_context(profile, read_only=external_profile(value) is not None)
+        result['profile_supplement'] = profile_context(supplement_reference(value)[0], read_only=False)
+    else:
+        result['profile_entry'] = None
+        result['profile'] = result['profile_supplement'] = None
     result['profile_consistency'] = {'status': 'not_compared',
         'instruction': '画像和补充资料各自保留来源与时间；两边说法不一致时，请向用户确认，不自动判断哪份正确。'}
     result['matches'] = []

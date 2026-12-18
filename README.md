@@ -19,19 +19,18 @@
 
 既有媒体流程和版本记录仍可查：[校对版字幕](docs/releases/v1.8.0.md)、[生活、工作、学习知识库](docs/releases/v1.7.0.md)、[品牌迁移](references/brand-migration.md)及[恢复与复用](references/continuation.md)。
 
-日常只要叫“承意”，直接说目标。内容处理、知识库、个人助手共用一次安装和一个工作区。下面的入口供需要指定功能时查阅。
+日常只要叫“承意”，直接说目标。在 Codex 里输入 `$`，本套工具只有 **`$cy-charmyee`** 一个入口。宿主根据你的原话和已有材料选择所需步骤。
 
-| 名称 | Skill ID | 用途 |
-|---|---|---|
-| **CY-CharmYee** | `cy-charmyee` | 组合需求、配置、迁移和维护。 |
-| **CY-vault** | `cy-vault` | 生活、工作、学习知识库、全文搜索、决策记录与复盘，以及已开启范围内的日常资料维护。 |
-| **CY-transcribe** | `cy-transcribe` | 音视频转写、校对、字幕和导出。 |
-| **CY-analyze** | `cy-analyze` | 内容与博主分析。 |
-| **CY-download** | `cy-download` | 主页视频与发布文案下载。 |
-| **CY-write** | `cy-write` | 口播改写、润色与压缩。 |
-| **CY-knowledge** | `cy-knowledge` | 材料归档与知识主题编译。 |
+| 你可以这样说 | 承意会怎样处理 |
+|---|---|
+| 这条视频讲了什么 | 听看原片，先给要点 |
+| 把录音转成文字，再压成一分钟口播 | 保留逐字稿，另写精简版 |
+| 只看这个博主的标题，别下载视频 | 用标题研究选题，说明样本范围 |
+| 只下载这个主页的前十条 | 保存原片和发布文案，报告实际结果 |
+| 接着改上次那篇口播 | 先定位上次成果，保留你的手改 |
+| 查找承意里的旧决定，把这次复盘归档 | 查资料，按授权范围整理并核对保存结果 |
 
-显示名称使用 `CY-xxxx`，宿主读取的 Skill ID、目录和调用名称使用小写 `cy-xxxx`。子 Skill 无需分别配置，具体能否自动发现取决于宿主 Agent。详见[套件路由](references/suite.md)。
+具体分流见[承意入口](SKILL.md)。旧脚本与任务记录的兼容方式见[迁移说明](references/brand-migration.md)。
 
 ![从素材到交付的流程](assets/workflow.svg)
 
@@ -47,7 +46,17 @@
 
 可以在[已有知识库中按目录只读查阅](references/creative.md)，无需迁移或启用自动收录。建立或接入知识库后，可在已开启的范围内查找资料、积累明确的新事实和可复用成果、整理主题；新建库不会自动扫描历史任务。`search <词>` 可搜索转写稿、校对稿和知识库索引中的页面（含决策记录），按相关程度返回出处与片段。个人资料若登记为外部画像，只读引用；新增情况记入承意自己的知识库并标注来源。详见[个人知识库指南](references/personal-vault.md)和[全文搜索说明](references/search.md)。
 
+[知识库体检、关联与治理](references/governance.md)支持只读检查、逐篇预览与模拟导航覆盖率。明确授权后，支持本地受管库的备份、局部写入、断点续办、验证与回滚。已有外部库遵循其写入规则。
+
+[同步预检](references/sync.md)只需一个本地知识库和飞书。macOS 与 Windows 共用同一套接口，保留本地换行和编码标记。历史依据展示摘录和短编号，校验数据集中在末尾。承意在本机核对快照、编号与冲突，准备核准的追加片段。实际传输交给已授权的同步程序。
+
+已有库可按需开启[本机增量索引](references/search.md#可选的本机增量索引)。普通调用时检查指定目录，新增笔记可直接搜索。支持自定义目录方向和当前导航，完整标题或文件名优先。只想查询已有索引时用 `search <词> --read-only`，在内存中检索知识页，不刷新知识库或正式缓存。自动检索与保存聊天、成果的授权相互独立。
+
 ### 决策
+
+可以问「这个方法我只是看过，还是用过？当时为什么选它，后来效果如何？」承意按主题和场景列出[个人经历与复盘](references/decisions.md#个人经历与复盘)，区分本人明确记录、旧文线索和未核实信息。验证未达到预期、后续放弃和换场景再用都可分别记录。
+
+已有库可[按方向指定决策目录](references/decisions.md#自定义决策目录)。用 `decide routes` 核对目标，用 `kb history` 预览[历史依据](references/decisions.md#核对历史依据)。本人引文、已有确认和项目日志分别展示。助手整理的摘要不能替代本人原话。
 
 每个决定可保存为知识库对应方向下的一份记录，写下问题、选项、选择、理由、预期、复盘日期和状态。到了复盘日期，下次你在对话里用承意时，Agent 会在开头提醒一次；承意不在后台运行，没开对话时不会提醒。复盘追加“预期和实际差在哪”“下次保持什么”“改进什么”。做新决定时可以先调出相关旧决定和资料；还没有知识库时，会引导你建立一个，空库也可以。详见[决策记录说明](references/decisions.md)。
 
@@ -69,21 +78,33 @@
 
 > 我要决定是否换岗，先找出相关旧决定和知识库资料，再跟我一起梳理选项。
 
-首次使用时，承意只介绍三个方向。说“展开全部功能”可查看更多例子。只发链接而没说用途时，它会问一个关键问题。分析会先在聊天中给结论、例子和范围，转写或改稿会先给正文或标明节选，再附完整文件。详见[首次介绍](references/onboarding.md)和[套件路由](references/suite.md)。
+首次使用时，承意只介绍三个方向。说“展开全部功能”可查看更多例子。只发单条作品时先概括要点。主页缺少目标或范围时才追问。分析会先在聊天中给结论、例子和范围，转写或改稿会先给正文或标明节选，再附完整文件。详见[首次介绍](references/onboarding.md)和[套件路由](references/suite.md)。
 
 ## 安装
 
-需要 Windows、网络和能操作本地文件、终端的 Agent。听写需要宿主支持声音输入。仅安装 Skill 不会给纯文字宿主增加听音能力。
+需要 Windows 或 macOS、网络和能操作本地文件、终端的 Agent。听写需要宿主支持声音输入。仅安装 Skill 不会给纯文字宿主增加听音能力。
 
-### 方式一：交给 Agent
+### 在 Mac 上运行与开发
+
+从包含 Mac 入口的 Git 分支检出源码，在仓库根目录执行以下命令。已有 Python 3.12、FFmpeg 和 ffprobe 时跳过第一行。
+
+```sh
+brew install python@3.12 ffmpeg
+./scripts/invoke.sh setup --link
+./scripts/invoke.sh doctor
+```
+
+开发时直接改这份源码。`./scripts/invoke.sh test` 运行测试。首次配置、工作区选择和换机拉取见 [macOS 指南](INSTALL.md#macos)。
+
+### Windows 方式一：交给 Agent
 
 把下面这段发给 Agent。它可以从[官方 Release](https://github.com/SENN-AI/CY-CharmYee/releases/latest)获取承意安装包，也可以使用你提供的源码目录：
 
 ```text
-请在我的 Windows 电脑安装并启用承意 CY-CharmYee（Skill ID：cy-charmyee）及其子 Skill。从 https://github.com/SENN-AI/CY-CharmYee/releases/latest 获取承意安装 ZIP 和对应 SHA-256，或使用我提供的源码根目录；核对 bundle.json 的 name 为 cy-charmyee。阅读 INSTALL.md，先简短介绍承意，校验安装包。新装时列出可用的 D、E、F 盘和剩余空间，等我选定再安装并配置依赖，并在当前对话加载安装后的 SKILL.md。沿用已有工作区，不另建一套任务或凭据；旧 dyb 版本首次迁移请运行新安装器。抖音登录不是安装前置；只有我明确要求登录、验证或界面排障时才打开可见的抖音浏览器。
+请在我的 Windows 电脑安装并启用承意 CY-CharmYee（Skill ID：cy-charmyee）。从 https://github.com/SENN-AI/CY-CharmYee/releases/latest 获取承意安装 ZIP 和对应 SHA-256，或使用我提供的源码根目录；核对 bundle.json 的 name 为 cy-charmyee。阅读 INSTALL.md，先简短介绍承意，校验安装包。新装时列出可用的 D、E、F 盘和剩余空间，等我选定再安装并配置依赖，并在当前对话加载安装后的 SKILL.md。沿用已有工作区，不另建一套任务或凭据；旧 dyb 版本首次迁移请运行新安装器。抖音登录不是安装前置；只有我明确要求登录、验证或界面排障时才打开可见的抖音浏览器。
 ```
 
-### 方式二：自己安装
+### Windows 方式二：自己安装
 
 1. 从[官方 Release](https://github.com/SENN-AI/CY-CharmYee/releases/latest)下载 `cy-charmyee-windows-v<版本>.zip` 和对应校验文件，核验 SHA-256 后解压；也可使用仓库源码根目录。1.6.0 起的包内根目录和产品 ID 均为 `cy-charmyee`，历史 `dyb-*` 包保留原名。
 2. 双击 `install.cmd`。安装器会尝试自动准备 Python、运行依赖、FFmpeg 和浏览器环境。
@@ -96,13 +117,13 @@
 
 安装参数、工作目录和状态说明见[安装指南](INSTALL.md)。
 
-### 更新已有安装
+### 更新已有 Windows 安装
 
 **从官方 1.x 升级到 2.0**　旧版更新器可能只接受更名前的仓库地址。请从[正式发行页](https://github.com/SENN-AI/CY-CharmYee/releases/latest)下载并校验新包，在原账户下运行新安装器，继续使用原工作区。依赖自动语音识别的脚本请先读[不兼容变更](docs/releases/v2.0.0.md)。
 
 **从 `dyb-douyinbrain` 切换到承意也需要运行一次新安装器。** 下载并校验承意安装包后，让 Agent 使用其中的 `scripts/install.ps1`，沿用原 Windows 用户及自定义安装参数。安装器会查找已有登记；找到单一工作区时自动复用，存在多个时再选择。旧版更新器固定校验旧包名与产品标识，即使是已有更新功能的 1.1.0–1.5.0，也不能直接通过旧 `update --apply` 跨品牌升级。完成本地 `doctor` 与功能检查后，重新读取安装后的 `SKILL.md`，或开启新会话。
 
-旧名称 `dyb-douyinbrain`、`dyb-*` 和更早的 `douyin-brain` 用作兼容入口。迁移保留已登记的工作目录、Key 和任务，并备份被替换的程序与配置；发现多个不同工作目录时列出候选项，不会自动合并。详见[安装与迁移说明](INSTALL.md)。
+旧名称 `dyb-douyinbrain`、`dyb-*` 和更早的 `douyin-brain` 仅保留已有 PowerShell 脚本的转发。迁移保留已登记的工作目录、Key 和任务，并备份被替换的程序与配置；发现多个不同工作目录时列出候选项，不会自动合并。详见[安装与迁移说明](INSTALL.md)。
 
 完成迁移后，新任务会检查最新正式版，有新版时提醒，不会擅自安装。需要更新时可以说“使用承意更新自己”，或在支持的宿主中调用 `$cy-charmyee 更新`。Agent 会在你明确要求后验证官方包并更新。检查暂时无法联网时不会阻断原任务；下载素材需要网络，音视频处理遵循当前宿主的联网与隐私设置。详见[升级步骤](docs/RELEASING.md#已有用户如何升级)。
 

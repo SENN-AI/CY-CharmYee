@@ -14,9 +14,11 @@ from douyin_text.identity import env_value, state_root
 
 class NamingCompatibilityTests(WorkspaceCase):
     def test_old_environment_and_registered_state_are_reused_but_new_overrides_win(self):
-        with patch.dict(os.environ, {'LOCALAPPDATA': str(self.parent), 'DYB_WORKSPACE': str(self.root)}, clear=True):
-            old = self.parent / 'dyb-douyinbrain'
-            old.mkdir()
+        with patch.dict(os.environ, {'LOCALAPPDATA': str(self.parent), 'HOME': str(self.parent),
+                                     'DYB_WORKSPACE': str(self.root)}, clear=True):
+            base = self.parent if os.name == 'nt' else self.parent / 'Library/Application Support'
+            old = base / 'dyb-douyinbrain'
+            old.mkdir(parents=True)
             (old / 'settings.json').write_text('{}')
             self.assertEqual(old, state_root())
             self.assertEqual(str(self.root), env_value('WORKSPACE'))
@@ -92,7 +94,8 @@ class BrandInstallTests(unittest.TestCase):
         source = self.source('1.6.0')
         for attempt in range(2):
             result = self.install(source)
-            self.assertEqual(6, len(result['migration']['aliases']))
+            self.assertEqual(6 if attempt == 0 else 0, len(result['migration']['aliases']))
+            self.assertEqual([self.skills / 'cy-charmyee/SKILL.md'], list(self.skills.rglob('SKILL.md')))
             for name in names[1:]:
                 shown = self.invoke(name, 'guide')
                 self.assertEqual(name.replace('dyb-', 'cy-'), shown['skill'])
@@ -103,6 +106,16 @@ class BrandInstallTests(unittest.TestCase):
         self.assertIn('User rules', body)
         self.assertNotIn('dyb-douyinbrain:execution', body)
         self.assertEqual(1, body.count('<!-- cy-charmyee:execution:start -->'))
+
+    def test_same_named_unregistered_legacy_skill_is_not_adopted(self):
+        self.legacy()
+        unrelated = self.skills / 'douyin-brain/SKILL.md'
+        unrelated.parent.mkdir()
+        unrelated.write_text('independent project')
+        receipt = self.install(self.source('2.0.0'))
+        self.assertEqual('independent project', unrelated.read_text())
+        self.assertNotIn(str(unrelated.parent), [row['path'] for row in receipt['migration']['aliases']])
+        self.assertFalse((unrelated.parent / '.cy-compat.json').exists())
 
     def test_locked_late_legacy_alias_restores_earlier_aliases_and_registration(self):
         self.legacy()

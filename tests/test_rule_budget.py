@@ -10,16 +10,12 @@ from urllib.parse import unquote, urlsplit
 ROOT = Path(__file__).resolve().parents[1]
 BUDGET = 5_500
 # 已安装并完成首次介绍；一条新作品／本地音视频，默认校对并交付。
-# 两条路径均包含两轮文本校对，音画核对按能力另加载；正文与任务疑点清单属于产物，不是规则文件。
+# 同一入口包含两轮文本校对，音画核对按能力另加载；正文与任务疑点清单属于产物，不是规则文件。
 # 配置、首次介绍、已开启知识库、失败重试等条件分支不属于这条日常路径。
-# 全文件计数，不按本次只读的行数打折。新增必读引用时同步更新这两份清单。
+# 全文件计数，不按本次只读的行数打折。新增必读引用时同步更新该清单。
 READING_PATHS = {
     "总入口": (
         "SKILL.md",
-        "references/suite.md",
-    ),
-    "cy-transcribe": (
-        "skills/cy-transcribe/SKILL.md",
         "references/suite.md",
     ),
 }
@@ -97,7 +93,7 @@ class RuleBudgetTests(unittest.TestCase):
             "SKILL.md", "README.md", "INSTALL.md", "CONTRIBUTING.md",
             "SOURCE_OF_TRUTH.md", "docs/RELEASING.md", "docs/limits.md",
         )]
-        paths += sorted((ROOT / "skills").glob("*/SKILL.md"))
+        self.assertEqual([], list((ROOT / "skills").rglob("SKILL.md")))
         paths += sorted((ROOT / "references").glob("*.md"))
         cache = {}
         errors = []

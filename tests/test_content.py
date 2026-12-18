@@ -116,9 +116,9 @@ class SetupTests(WorkspaceCase):
     def test_init_registers_the_workspace_and_keeps_user_rules(self):
         rules = self.root / "AGENTS.md"
         rules.write_text("# 我的规则\n\n保留这一段。\n", encoding="utf-8")
-        appdata = self.parent / "appdata"
+        appdata = self.parent / ("appdata" if os.name == "nt" else "Library/Application Support")
         # Exercise the default state path even when the test runner isolates shared state.
-        with patch.dict(os.environ, {"LOCALAPPDATA": str(appdata), "CY_STATE_DIR": "", "DYB_STATE_DIR": ""}):
+        with patch.dict(os.environ, {"LOCALAPPDATA": str(appdata), "HOME": str(self.parent), "CY_STATE_DIR": "", "DYB_STATE_DIR": ""}):
             setup.initialize(self.root, register=True)
             setup.initialize(self.root, register=True)
         body = rules.read_text(encoding="utf-8")

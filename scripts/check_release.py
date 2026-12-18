@@ -65,7 +65,12 @@ def check(root: Path) -> list[str]:
         text = data.decode("utf-8-sig")
         if re.search(r"(?:gh[pousr]_[A-Za-z0-9]{25,}|sk-[A-Za-z0-9]{30,})", text):
             errors.append("Possible credential in " + name)
-        if re.search(r"(?:[CEF]:[/\\]Users[/\\]admin|F:[/\\]codex work|E:[/\\]JT知识库)", text, re.I):
+        private_path = (
+            r"[CEF]:[/\\]Users[/\\]admin|F:[/\\]codex work|"
+            r"[A-Z]:[/\\](?![/\\])(?:[^/\\\r\n]+[/\\])*[^/\\\r\n]*知识库|"
+            r"/Users/[\w.-]+/(?:[^/\r\n]+/)*[^/\r\n]*知识库"
+        )
+        if re.search(private_path, text, re.I):
             errors.append("Machine-specific private path in " + name)
         if path.suffix != ".md":
             continue

@@ -9,6 +9,7 @@ from pathlib import Path
 from . import media, vault, workflow, content, setup, review
 from . import creator_cli, onboarding, work, continuation, personal_vault_cli, subtitles, lexicon
 from . import quick, messages, selftest, search, decisions, proof, astra
+from .identity import ENTRYPOINT
 from .common import ROOT, RESOURCE_ROOT, SKILL_ROOT, config
 
 
@@ -16,7 +17,13 @@ def doctor() -> dict:
     checks = {name: bool(shutil.which(name)) for name in ("ffmpeg", "ffprobe")}
     checks["playwright"] = importlib.util.find_spec("playwright") is not None
     checks["yt_dlp"] = importlib.util.find_spec("yt_dlp") is not None
-    checks["chromium"] = bool(list((ROOT / ".local/browsers").glob("chromium-*/chrome-win*/chrome.exe")))
+    checks["chromium"] = False
+    if checks["playwright"] and (ROOT / ".local/browsers").is_dir():
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as driver:
+            executable = Path(driver.chromium.executable_path)
+            checks["chromium"] = executable.is_file() and executable.resolve().is_relative_to(
+                (ROOT / ".local/browsers").resolve())
     cfg = config()
     from export_sync import inspect
     installation = inspect(ROOT, SKILL_ROOT)
@@ -26,7 +33,7 @@ def doctor() -> dict:
             "installation": installation, "transcription": "current_host",
             "login_status": "not_checked_by_doctor", "vault_root": cfg.get("vault_root"),
             "native_vault_entry_present": bool(assistant and (assistant / "scripts/vault.py").is_file()),
-            "entrypoint": str(SKILL_ROOT / "scripts/invoke.ps1"), "runtime_python": sys.executable,
+            "entrypoint": str(SKILL_ROOT / ENTRYPOINT), "runtime_python": sys.executable,
             "execution_route": {"mode": "bundled_local_engine",
                                 "single_video": "listen", "asr_provider": "current_host",
                                 "external_speech_service": False,
@@ -51,6 +58,7 @@ def parser() -> argparse.ArgumentParser:
     lexicon.add_parser(sub)
     decide = sub.add_parser('decide', help='记录决定、复盘及查找相关资料')
     decision_commands = decide.add_subparsers(dest='decide_command', required=True)
+    decision_commands.add_parser('routes', help='只读核对决定目录、方向和写入模式')
     decision_commands.add_parser('new').add_argument('--file', type=Path, required=True)
     decision_list = decision_commands.add_parser('list')
     decision_list.add_argument('--due', action='store_true', help='只列到期未复盘的决定，仍列出待修正文件')
@@ -59,10 +67,11 @@ def parser() -> argparse.ArgumentParser:
     decision_review.add_argument('decision', help='决定的 ID、库内路径或唯一标题')
     decision_review.add_argument('--file', type=Path, required=True)
     decision_commands.add_parser('related').add_argument('--query', required=True)
-    find = sub.add_parser('search', help='搜索机器原稿、校对稿和已开启方向的知识库页面')
+    find = sub.add_parser('search', allow_abbrev=False, help='搜索机器原稿、校对稿和已开启方向的知识库页面')
     find.add_argument('terms', nargs='+', help='多个词用空格分开，全部命中才返回')
     find.add_argument('--limit', type=int, default=10, help='结果条数，默认为 10，上限为 50')
     find.add_argument('--kind', choices=tuple(search.KINDS), help='只搜索指定类型')
+    find.add_argument('--read-only', action='store_true', help='仅在内存中检索已授权知识页，不刷新索引或缓存')
     find.add_argument('--rebuild', action='store_true', help='从当前文件重建本地搜索缓存')
     sub.add_parser("doctor")
     sub.add_parser('workspace', help='刷新中文工作区清单，保留手工编辑过的页面')
@@ -191,11 +200,14 @@ def main(argv: list[str] | None = None) -> int:
             result = lexicon.dispatch(args)
         elif args.command == 'kb':
             result = personal_vault_cli.dispatch(args)
+            if args.kb_command == 'module' and args.off:
+                from . import auto_index
+                auto_index.refresh(ROOT)
         elif args.command == 'decide':
             result = decisions.dispatch(args, ROOT)
         elif args.command == 'search':
             result = search.query(' '.join(args.terms), root=ROOT, limit=args.limit,
-                                  kind=args.kind, rebuild=args.rebuild)
+                                  kind=args.kind, rebuild=args.rebuild, read_only=args.read_only)
         elif args.command == 'resume':
             result = continuation.resume(task_id=args.task, inputs=args.input, purpose=args.purpose,
                                          instruction=args.instruction, request=args.request)
