@@ -16,7 +16,7 @@
 
 ## 保存研究
 
-在 workspace 内建立 UTF-8 JSON，以下任务号与摘录须换成真实值。
+在 workspace 内建立 UTF-8 JSON，以下任务号与摘录须换成真实值。按[命名规则](knowledge.md#新建与收录命名)把具体内容写入 `title`。收录时默认组合项目和标题，已含项目名时不重复。可在顶层提供与通用清单文件项相同的 `naming`。用户指定原题时用 `{"kind":"preserve"}`。
 
 ```json
 {

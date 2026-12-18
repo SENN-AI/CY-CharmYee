@@ -16,6 +16,8 @@ import time
 from urllib.parse import quote, unquote
 
 from .identity import ENTRYPOINT
+from .knowledge_naming import prepare_page
+from .library import safe_path
 from .common import ROOT, SKILL_ROOT, artifact_lock, config, digest, inside, now, read_json, relative, write_json
 
 RULES = ('AGENTS.md', 'SCHEMA.md', 'SOURCE_OF_TRUTH.md')
@@ -651,17 +653,39 @@ def stage(manifest, root=ROOT, *, profile=False, explicit_save=False, decision_s
     if not profile and canonical_domain(module) not in DOMAINS:
         raise ValueError('自动积累需要明确的已开启模块')
     module = 'profile' if profile else canonical_domain(module)
-    rows = []
+    vault = Path(value['vault_root'])
+    rows, payloads, inputs = [], [], []
     for item in manifest.get('files', []):
         role, target = item.get('role'), item.get('target', '')
-        write_target_path(value, target)
         if role not in ROLES:
             raise ValueError('未知材料 role；可用 source、reviewed、draft、knowledge、learning，个人档案用 answer')
         if role == 'profile' and not profile:
             raise ValueError('个人档案通过 answer 记录明确回答或纠正，不能从普通材料推断')
         expected = item.get('expected_sha256', '-')
+        automatic = isinstance(target, str) and target.endswith('/')
+        if automatic and (role not in {'knowledge', 'learning'} or expected != '-' or profile or decision_scope is not None):
+            raise ValueError('只有新建知识页和学习页可以只指定目录，更新或归档请提供完整文件名。')
+        source = inside(root, item['source'])
+        data = source.read_bytes()
+        if not data.strip() or not item.get('sources'):
+            raise ValueError('保存正文和来源记录不能为空')
+        source_hash = hashlib.sha256(data).hexdigest()
+        if item.get('source_sha256', source_hash) != source_hash:
+            raise ValueError('已登记的成果发生变化，先核对版本。')
+        inputs.append((role, source_hash))
+        if automatic:
+            if source.suffix.lower() != '.md':
+                raise ValueError('自动命名需要 Markdown 知识页。')
+            fallback = manifest.get('title', '') if len(manifest['files']) == 1 else ''
+            project = item.get('project', manifest.get('project', ''))
+            name, data = prepare_page(data, naming=item.get('naming'), project=project, fallback=item.get('title', fallback))
+            target += name + '.md'
+            safe_path(vault, target)
+        write_target_path(value, target)
         requested_destination, projected_expected, projected_target = current_reference(
             value, target, expected if expected != '-' else None)
+        if automatic and projected_target != target:
+            raise ValueError('自动命名与已迁移的页面重名，请核对现有主题。')
         if not profile and (requested_destination in {Path(value['profile_entry']), profile_reference(value)[0]} or
                             requested_destination.is_relative_to(Path(value['vault_root']) / '生活/个人档案') or
                             requested_destination.is_relative_to(Path(value['vault_root']) / '个人/档案')):
@@ -671,29 +695,29 @@ def stage(manifest, root=ROOT, *, profile=False, explicit_save=False, decision_s
             expected = projected_expected
         if decision_scope is not None and target != item['target']:
             raise ValueError('决定目标存在迁移映射，请先核对实际位置。')
-        target = scoped_target(value, module, target, profile=profile,
-                               preserve_existing=decision_scope is not None or requested_destination.is_file() or expected != '-')
+        preserve = decision_scope is not None or expected != '-' or (not automatic and requested_destination.is_file())
+        target = scoped_target(value, module, target, profile=profile, preserve_existing=preserve)
         destination = write_target_path(value, target)
-        vault = Path(value['vault_root'])
+        if automatic and destination != safe_path(vault, target):
+            raise ValueError('自动命名的目标路径发生变化，请核对目标目录与迁移映射。')
         personal_dirs = [vault / label / '个人档案' for label in DOMAIN_DIRS.values()]
         if not profile and (destination in {Path(value['profile_entry']), profile_reference(value)[0]} or
                             any(destination.is_relative_to(folder) for folder in personal_dirs) or
                             destination.is_relative_to(vault / '个人/档案')):
             raise ValueError('普通材料不能写入个人档案；请记录用户明确回答')
-        source = inside(root, item['source'])
-        data = source.read_bytes()
-        if not data.strip() or not item.get('sources'):
-            raise ValueError('保存正文和来源记录不能为空')
         if role == 'source' and item.get('expected_sha256', '-') != '-':
             raise ValueError('原始资料不可覆盖，修订请另存版本')
         if expected != '-' and not re.fullmatch('[0-9a-f]{64}', expected):
             raise ValueError('更新需要读取时的 SHA-256；新增使用 -')
+        payloads.append(data)
         rows.append({'source': relative(root, source), 'target': target, 'role': role,
-                     'sha256': hashlib.sha256(data).hexdigest(), 'expected_sha256': expected,
+                     'sha256': hashlib.sha256(data).hexdigest() if automatic else source_hash, 'expected_sha256': expected,
                      'sources': item['sources']})
     if not rows or len({str(target_path(value, r['target'])).casefold() for r in rows}) != len(rows):
         raise ValueError('保存清单不能为空，且目标不能重复')
     signature = fingerprint([(r['role'], r['sha256']) for r in rows])
+    # Pre-naming receipts used the unmodified heading. Reuse only after verifying the saved page and index.
+    signatures = {signature, fingerprint(inputs)}
     # Identical source/outcome batches reuse verified destinations even across task IDs.
     for old in transactions(root):
         if old['status'] == 'saved' and canonical_domain(old['module']) == module:
@@ -703,8 +727,8 @@ def stage(manifest, root=ROOT, *, profile=False, explicit_save=False, decision_s
             if profile and {r['path'] for r in projected if r['role'] == 'profile'} != {
                     target_path(value, r['target']) for r in rows if r['role'] == 'profile'}:
                 continue  # Changing profile ownership requires saving at the new destination.
-            if old['signature'] != signature and fingerprint(
-                    [(row['role'], row['sha256']) for row in projected]) != signature:
+            if old['signature'] not in signatures and fingerprint(
+                    [(row['role'], row['sha256']) for row in projected]) not in signatures:
                 continue
             if all(file_hash(r['path']) == r['sha256'] for r in projected):
                 indexed = indexed_files(Path(value['vault_root']))
@@ -733,7 +757,7 @@ def stage(manifest, root=ROOT, *, profile=False, explicit_save=False, decision_s
     folder.mkdir(parents=True, exist_ok=True)
     for n, row in enumerate(rows):
         snapshot = folder / f'{n}.payload'
-        snapshot.write_bytes(inside(root, row['source']).read_bytes())
+        snapshot.write_bytes(payloads[n])
         row['snapshot'] = relative(root, snapshot)
     record = {'id': ident, 'task': task, 'module': module, 'profile': profile, 'signature': signature,
               'vault_root': value['vault_root'], 'policy_id': value['id'], 'at': now(), 'created_ns': time.time_ns(),
@@ -1172,8 +1196,14 @@ def collect(task_id, module, root=ROOT):
             current = content.checked_content(task, 'spoken', root)
             if item.get('source_basis') != [{'id': r['id'], 'sha256': r['sha256']} for r in current]:
                 continue  # Only collect a delivery that matches its registered version.
-        files.append({'source': relative(root, source), 'target': prefix + '/' + kind + '-' + digest(source)[:12] + source.suffix,
-                      'role': 'draft' if kind == 'delivery' else 'knowledge', 'sources': [prefix + '/校对逐字稿.md']})
+        entry = {'source': relative(root, source), 'source_sha256': item['sha256'], 'sources': [prefix + '/校对逐字稿.md']}
+        if kind == 'analysis':
+            titles = '、'.join(v['source']['title'] for v in values[:2])
+            fallback = titles + ('等' if len(values) > 2 else '') + '：内容分析'
+            entry.update(role='knowledge', target=prefix + '/', title=fallback)
+        else:
+            entry.update(role='draft', target=prefix + '/delivery-' + item['sha256'][:12] + source.suffix)
+        files.append(entry)
     record = stage({'task': task_id, 'module': module, 'title': '任务成果', 'files': files}, root)
     result = record if record.get('reused') else apply(record['id'], root)
     return {**result, 'coverage_gaps': workflow.coverage_gaps(task, root), 'topic_synthesis': 'agent_updates_relevant_topics_after_reading'}

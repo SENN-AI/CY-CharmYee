@@ -7,6 +7,8 @@ from pathlib import Path
 from .common import ROOT, config, digest, inside, now, read_json, write_json
 from .workflow import load, save
 from .identity import venv_python
+from .knowledge_naming import prepare_page
+from .library import safe_path
 
 
 def guard_profile_targets(root, vault, files):
@@ -51,18 +53,29 @@ def prepare(task: dict, root: Path = ROOT, *, pages: list[dict] | None = None,
         files.append({"source": filename, "target": entry["target"], "expected_sha256": None})
     for index, page in enumerate(pages or []):
         source = inside(root, page["file"])
-        target = inside(vault, page["target"])
+        data = source.read_bytes()
+        requested = page["target"]
+        expected = page.get("expected_sha256")
+        if str(requested).endswith('/'):
+            if expected or source.suffix.lower() != '.md' or not data.strip():
+                raise ValueError('只指定目录时需要新增的 Markdown 知识页，更新请提供完整文件名。')
+            title, data = prepare_page(data, naming=page.get('naming'), project=page.get('project', ''))
+            requested += title + '.md'
+            safe_path(vault, requested)
+        target = inside(vault, requested)
         relative = target.relative_to(vault.resolve()).as_posix()
         if relative.split("/")[0] not in {"生活", "工作", "学习", "知识库", "个人"} or target.suffix != ".md":
             raise ValueError("知识页目标应位于生活、工作、学习或兼容目录，且为 Markdown")
-        expected = page.get("expected_sha256")
         if target.is_file() and (not expected or digest(target) != expected):
             raise ValueError("更新已有知识页需要读取原页并提供匹配的 SHA-256")
         if not target.exists() and expected:
             raise ValueError("知识页目标已变化，请重新读取")
         filename = f"page-{index:04}.md"
-        copies.append((filename, source.read_bytes()))
+        copies.append((filename, data))
         files.append({"source": filename, "target": relative, "expected_sha256": expected})
+    if len({row['target'].casefold() for row in files}) != len(files):
+        raise ValueError('发布目标重名，请核对已有主题或补充适用场景。')
+    guard_profile_targets(root, vault, files)
     manifest = {"id": transaction, "action": "compile" if pages else "ingest",
                 "object": f"视频逐字稿：{task['id']}", "files": files}
     manifest_path = folder / "manifest.json"
