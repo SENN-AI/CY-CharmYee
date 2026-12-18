@@ -162,6 +162,22 @@ class AutoIndexTests(unittest.TestCase):
         self.assertEqual(2, report['results'][0]['exact_matches'])
         self.assertIn('同名', report['tell_user'])
 
+    def test_all_terms_in_a_knowledge_title_rank_before_body_mentions(self):
+        page = self.folder / 'Spring：缓存失效排查.md'
+        page.write_text('# 缓存策略与性能诊断\n' + '分析步骤。' * 400, encoding='utf-8')
+        (self.folder / 'Spring 指南.md').write_text('# Spring 指南\n' + 'Spring 缓存失效 性能诊断 缓存策略\n' * 30,
+                                                   encoding='utf-8')
+        for query in ('spring 缓存失效', '性能诊断 缓存策略', '缓存 Spring'):
+            for flags in ((), ('--read-only',)):
+                row = self.run_cli('search', query, '--limit', '1', *flags)['results'][0]
+                self.assertEqual(str(page), row['file'])
+                self.assertNotIn('exact_matches', row)
+        exact = self.folder / 'Spring 缓存失效.md'
+        exact.write_text('详细分析。' * 2000, encoding='utf-8')
+        row = self.run_cli('search', 'spring 缓存失效', '--limit', '1')['results'][0]
+        self.assertEqual(str(exact), row['file'])
+        self.assertEqual(1, row['exact_matches'])
+
     def test_read_only_does_not_refresh_index_or_persistent_cache(self):
         def snapshot():
             return {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in self.base.rglob('*') if p.is_file()}

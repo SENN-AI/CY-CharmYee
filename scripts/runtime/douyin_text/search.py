@@ -369,17 +369,19 @@ def _matches(connection, terms, kind, limit, highlight, match_all=True, files=No
             if not matched or (match_all and matched != len(terms)):
                 continue
             score = sum(counts) / math.sqrt(max(1, len(row['searchable'])))
-            exact = False
+            exact = title_match = False
             if row['kind'] == 'knowledge':
                 path = Path(row['file'])
-                exact = phrase in {_normalized(row['title']), _normalized(path.name), _normalized(path.stem)}
+                labels = (_normalized(row['title']), _normalized(path.name))
+                exact = phrase in labels or phrase == _normalized(path.stem)
+                title_match = any(all(term in label for term in terms) for label in labels)
             total += 1
             exact_count += exact
-            yield -matched, not exact, -score, -row['mtime_ns'], row['key'], row['id']
+            yield -matched, not exact, not title_match, -score, -row['mtime_ns'], row['key'], row['id']
 
     # Count all duplicates, but retain only the requested rank keys and fetch bodies for those hits.
     hits = []
-    for _, nonexact, negative_score, _, _, ident in heapq.nsmallest(limit, candidates()):
+    for _, nonexact, _, negative_score, _, _, ident in heapq.nsmallest(limit, candidates()):
         row = connection.execute('SELECT * FROM documents WHERE id = ?', (ident,)).fetchone()
         score, exact = -negative_score, not nonexact
         excerpt = _snippet(row['body'], terms, highlight=highlight)
