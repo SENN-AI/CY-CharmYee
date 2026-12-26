@@ -47,8 +47,9 @@ def welcome(diagnostics, root=ROOT, *, language='zh', full=False):
     enabled = bool(personal and personal.get('vault_root') == diagnostics.get('vault_root'))
     destination = ('enabled_scope_paused' if personal.get('collection_paused') else 'enabled_scope') if enabled else (
         'configured_not_write_authorized' if diagnostics.get('vault_root') else 'choose_when_requested')
+    onboarding = status(root)
     return {'status': 'welcome', 'language': language, 'message': '\n'.join(message),
-            'capabilities': entries, 'full_command': 'welcome --full', 'onboarding': status(root),
+            'capabilities': entries, 'full_command': 'welcome --full', 'onboarding': onboarding,
             'readiness': {'existing_text': 'available_to_agent',
                 'direct_video': 'check_current_agent_video_and_audio_tools',
                 'download_environment': 'ready' if acquisition else 'needs_dependencies',
@@ -58,5 +59,7 @@ def welcome(diagnostics, root=ROOT, *, language='zh', full=False):
                 'knowledge_modules': personal.get('modules', []) if enabled else [],
                 'visual_review': 'check_current_agent_image_tools',
                 'cloud_access': 'not_tested', 'douyin_login': 'not_tested_not_a_setup_requirement'},
-            'next_action_for_agent': 'Present this introduction and relevant readiness in the conversation, then acknowledge; route the current request using the guide. Do not make the user learn commands.',
+            'next_action_for_agent': ('Present the introduction, then acknowledge and continue the current request.'
+                                      if onboarding['due'] else
+                                      'Continue the request. Show the introduction only if requested.'),
             'cloud_asr_called': False}

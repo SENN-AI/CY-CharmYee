@@ -6,11 +6,11 @@
 
 ## macOS
 
-示例使用开发分支 `feat/macos-dev`。若当前默认分支已包含 `scripts/invoke.sh`，克隆时可省略 `--branch feat/macos-dev`。在 Mac 安装 Git、Python 3.12 和含 ffprobe 的 FFmpeg。已装依赖可跳过第一行。已有仓库时直接进入仓库并切到对应分支。
+在 Mac 安装 Git、Python 3.12 和含 ffprobe 的 FFmpeg。已装依赖可跳过第一行。首次安装从默认分支取得源码。已有仓库且包含 `scripts/invoke.sh` 时，直接进入该仓库，从 `setup` 开始。
 
 ```sh
 brew install python@3.12 ffmpeg
-git clone --branch feat/macos-dev https://github.com/SENN-AI/CY-CharmYee.git
+git clone https://github.com/SENN-AI/CY-CharmYee.git
 cd CY-CharmYee
 ./scripts/invoke.sh setup --link
 ./scripts/invoke.sh guide
@@ -83,6 +83,15 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File '.\scripts\install.ps1' 
 - 语音无需配置。旧工作区中的历史凭据不会被用于新任务。
 
 用户指定的已有工作目录或知识库优先，详见[配置与迁移](references/setup.md)。`-StateDirectory` 用于隔离验证，不是正常安装所必需；隔离状态不应覆盖实际安装设置。
+
+## 双端首次验证与回访
+
+Mac 用 `./scripts/invoke.sh`，Windows 在 PowerShell 中用 `& '<安装回执中的 entrypoint>'`，后面依次接以下参数。
+
+1. 用 `guide` 核对入口，再用 `doctor` 查看 `workspace` 和依赖。Windows 安装退出码 2 时先看 `install-result.json`，按提示选择工作区或检查可用盘符，尚未进入此步。
+2. 用 `welcome` 查看首次介绍状态。已介绍过的版本只需核对 `readiness`。用 `kb context` 查看收录状态，`not_enabled` 时可以直接处理素材。
+3. 用 `direct '<本地视频绝对路径>' --cached-only` 检查原片，再用 `listen '<同一路径>'` 检查音轨。两者都不会听写。请宿主[实际听取](references/runtime.md#单条视频)一段可分享的样例并复述，核对开头和结尾。
+4. 回访用 `resume` 查找原任务，再按[续办指南](references/continuation.md)处理。临时直听不会生成任务号，需长期留档时用[完整任务](references/tasks.md)。
 
 ## 从承意 1.x 升级
 

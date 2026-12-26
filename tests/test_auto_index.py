@@ -178,6 +178,17 @@ class AutoIndexTests(unittest.TestCase):
         self.assertEqual(str(exact), row['file'])
         self.assertEqual(1, row['exact_matches'])
 
+    def test_resume_never_indexes_notes_or_depends_on_a_healthy_index(self):
+        (self.folder / '新增.md').write_text('待索引的记录', encoding='utf-8')
+        before = self.index.read_bytes()
+        self.assertEqual('not_found', self.run_cli('resume')['status'])
+        self.assertEqual(before, self.index.read_bytes())
+        self.assertFalse(self.cache.exists())
+        self.assertFalse((self.root / '.local/search.sqlite').exists())
+        self.index.write_bytes(b'hand edited')
+        self.assertEqual('not_found', self.run_cli('resume')['status'])
+        self.assertEqual(b'hand edited', self.index.read_bytes())
+
     def test_read_only_does_not_refresh_index_or_persistent_cache(self):
         def snapshot():
             return {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in self.base.rglob('*') if p.is_file()}

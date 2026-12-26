@@ -144,12 +144,17 @@ def discover(values: list[str], scope: dict, run_dir: Path, root: Path = ROOT, *
     return result
 
 
+def local_job(value: str, checksum: str) -> dict:
+    if not re.fullmatch(r'[0-9a-f]{64}', checksum):
+        raise ValueError('本地素材指纹无效，请核对原任务。')
+    return {"id": "local-" + checksum, "title": Path(value).stem, "author": "未指定",
+            "source": value, "media": value, "published": None}
+
+
 def discover_one(value: str, scope: dict, run_dir: Path, root: Path, *, index=0,
                  anonymous_only=False) -> list[dict]:
     if not value.startswith("http"):
-        path = Path(value)
-        return [{"id": "local-" + digest(path), "title": path.stem, "author": "未指定",
-                 "source": str(path), "media": str(path), "published": None}]
+        return [local_job(value, digest(Path(value)))]
     resolved = douyin_browser.resolve_url(value) if urlsplit(value).hostname in {
         "v.douyin.com", "www.iesdouyin.com", "iesdouyin.com"} else value
     if not has_profile(resolved):

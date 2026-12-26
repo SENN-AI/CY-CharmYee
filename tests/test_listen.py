@@ -92,11 +92,91 @@ class HostAudio(unittest.TestCase):
         self.cli('confirm', task, '--purpose', 'transcribe', '--evidence', '逐条转写')
         run = self.cli('run', task, '--anonymous-only')
         self.assertEqual('needs_listening', run['status'])
+        self.assertNotIn(run['question'], run['tell_user'])
+        self.assertIn('2 条原片待听写', run['tell_user'])
+        self.assertIn('失败记录', run['tell_user'])
         self.assertEqual([1, 3], [item['number'] for item in run['listening']])
         self.assertEqual([digest(first), digest(self.video)], [r['source_sha256'] for r in run['listening']])
         self.assertEqual([2], [f['input_number'] for f in run['failures']])
         self.assertFalse(list(self.root.rglob('*.wav')))
         self.assertFalse(list(self.root.rglob('chunks.json')))
+
+    def test_restored_source_resumes_by_planned_identity_not_replacement_cache(self):
+        self.start()
+        write_json(self.file, self.data)
+        self.cli(*self.args)
+        replacement = self.video
+        self.video = self.home / '待恢复.mp4'
+        self.make_video(2)
+        original = self.video.read_bytes()
+        expected = 'local-' + digest(self.video)
+        task = self.cli('plan', self.video)['id']
+        self.cli('confirm', task, '--purpose', 'transcribe', '--evidence', '只转写原来的文件')
+        self.video.write_bytes(replacement.read_bytes())
+        changed = self.cli('run', task, error=True)
+        self.assertEqual([], changed['results'])
+        self.assertEqual(expected, changed['failures'][0]['id'])
+        self.video.write_bytes(original)
+        restored = self.cli('run', task, '--saved-scope')
+        self.assertEqual([], restored['failures'])
+        self.assertEqual([expected], [row['id'] for row in restored['listening']])
+
+    def test_partial_delivery_still_accepts_the_remaining_verified_audio(self):
+        self.make_video()
+        first = self.video
+        self.video = self.home / '第二条.mp4'
+        self.make_video(2)
+        task = self.cli('plan', first, self.video)['id']
+        self.cli('confirm', task, '--purpose', 'transcribe', '--evidence', '分批交付原文')
+        one, two = self.cli('run', task)['listening']
+
+        def attach(row, *, error=False):
+            file = self.home / (row['id'] + '.json')
+            write_json(file, dict(text='第%d条。' % row['number'], source_sha256=row['source_sha256'],
+                                  heard_until=row['audio_duration']))
+            return self.cli('attach', task, '--item', row['id'], '--file', file, error=error)
+
+        attach(one)
+        partial = self.cli('deliver', task, '--kind', 'raw', error=True)['delivery']
+        self.assertFalse(partial['complete'])
+        self.assertEqual([1], partial['numbers'])
+        before = digest(self.root / partial['file'])
+        resume = self.cli('resume', '--task', task)['recovery']
+        actions = {a['action']: a for a in resume['next_actions']}
+        self.assertNotIn('resume_saved_items', actions)
+        self.assertEqual([two['id']], actions['listen']['item_ids'])
+        attach(one, error=True)
+        self.assertEqual('awaiting_review', attach(two)['status'])
+        final = self.cli('deliver', task, '--kind', 'raw')
+        self.assertTrue(final['delivery']['complete'])
+        self.assertEqual([1, 2], final['delivery']['numbers'])
+        self.assertEqual(before, digest(self.root / partial['file']))
+        self.assertTrue(self.cli('resume', '--task', task)['recovery']['finished'])
+
+    def test_completed_raw_only_task_resumes_with_integrity_check(self):
+        self.start()
+        write_json(self.file, self.data)
+        self.cli(*self.args)
+        delivery = self.cli('deliver', self.task, '--kind', 'raw')['delivery']
+        resume = self.cli('resume', '--task', self.task)['recovery']
+        self.assertTrue(resume['finished'])
+        self.assertEqual([], resume['next_actions'])
+        (self.root / delivery['file']).write_text('手改版本', encoding='utf-8')
+        resume = self.cli('resume', '--task', self.task)['recovery']
+        self.assertFalse(resume['finished'])
+        self.assertEqual(['inspect_delivery'], [a['action'] for a in resume['next_actions']])
+        self.assertEqual('手改版本', (self.root / delivery['file']).read_text(encoding='utf-8'))
+
+    def test_saved_scope_without_jobs_preserves_initial_failure_and_status(self):
+        task = self.cli('plan', 'https://www.douyin.com/not-a-video/')['id']
+        self.cli('confirm', task, '--purpose', 'transcribe', '--evidence', '只转写')
+        failed = self.cli('run', task, '--anonymous-only', error=True)
+        self.assertTrue(failed['failures'])
+        path = self.root / 'runs' / task / 'task.json'
+        before = path.read_bytes()
+        retry = self.cli('run', task, '--saved-scope', error=True)
+        self.assertEqual(before, path.read_bytes())
+        self.assertIn('尚无已保存', retry['error'])
 
     def test_resume_keeps_download_gap_for_unavailable_work_in_same_profile(self):
         self.start()

@@ -6,14 +6,14 @@
 
 旧任务、重复素材或旧稿修改先用只读 `resume`，普通任务按保存范围继续用 `run <task> --saved-scope`；离线换问题用 `reanalyze <task> --instruction ...`。详细命令与授权边界见[恢复与复用](continuation.md)。
 
-默认使用随包 PowerShell 入口，不先打开浏览器识别。`<skill>` 取安装结果的 skill 路径，或当前 SKILL.md 的所在目录；`<task>` 取真实任务 ID。
+Windows 使用随包 PowerShell 入口，macOS 在源码根目录运行 `./scripts/invoke.sh doctor`。`<skill>` 取安装结果的 skill 路径，或当前 SKILL.md 的所在目录。`<task>` 取真实任务 ID。
 
 ```powershell
 $dyRun = '<skill>\scripts\invoke.ps1'
 & $dyRun doctor
 ```
 
-该入口从本机 settings.json 选取 workspace 和它的 Python，调用本 Skill 相对路径的 brain.py；无需猜测旧电脑盘符。doctor 的 `execution_route` 应为 `bundled_local_engine`／`doubao_voice_api`，`web_transcription_fallback=false`；这确认程序路线，不代表云端已识别成功。环境缺失先运行 install.ps1 补齐，不转向网页识别。
+入口按登记的工作区选择 Python。核对 `doctor` 的 `execution_route.mode=bundled_local_engine`、`asr_provider=current_host`、`external_speech_service=false` 和 `web_transcription_fallback=false`。听写由当前宿主完成，无需配置语音服务。缺依赖时按[安装指南](../INSTALL.md)在原工作区重跑对应平台的安装步骤。
 
 ## 媒体获取与识别
 

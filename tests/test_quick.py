@@ -10,7 +10,7 @@ from contextlib import redirect_stdout, redirect_stderr
 from unittest.mock import patch
 
 from support import SKILL_ROOT, WorkspaceCase, write_json
-from douyin_text import acquisition, cli, content, media, messages, quick, workflow
+from douyin_text import acquisition, cli, content, continuation, media, messages, quick, workflow
 from douyin_text.common import digest
 import brain
 import updates
@@ -136,6 +136,8 @@ class QuickTests(WorkspaceCase):
         self.assertEqual('needs_scope', result['status'])
         self.assertIn('confirm ' + result['id'], result['next_command'])
         self.assertEqual('needs_scope', workflow.load(result['id'], self.root)['status'])
+        resumed = continuation.resume(task_id=result['id'], root=self.root)
+        self.assertEqual(['confirm_scope'], [a['action'] for a in resumed['recovery']['next_actions']])
 
     def test_acquisition_failures_keep_receipts_and_once_per_chat_fallback(self):
         failure = {'stage': 'acquisition', 'reason': 'media_unavailable', 'error': '作品不可用', 'input_number': 1}

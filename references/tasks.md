@@ -28,7 +28,7 @@
 
 ### 统一的 tell_user
 
-任务消息按实际状态解释，只有 `needs_listening` 需要继续听写。
+任务进入 `needs_listening` 后按待听数量继续，不重复询问已确认的用途。部分交付后状态可能变为 `incomplete`，先看 [resume 返回的动作](continuation.md)，仍有 `listen` 时按剩余清单续听。
 
 更新检查沿用原缓存及会话机制，在 `prepare`、`quick`、`plan`、`plan-text`、`creator plan` 和 `kb context` 的 JSON 中提醒，不再写 stderr。更新按版本对、获取退路按固定话术在同一会话最多提醒一次；命令自己的疑点和等待提示不受影响。会话沿用 `--session-id`／`CY_SESSION_ID`／Codex 线程编号；没有真实会话编号或无法保存去重记录时，程序不能保证跨命令去重；仍按入口要求原样转告 `tell_user`，不虚构会话编号。全局提醒只加入输出，不写入任务话术，避免续做时重复提醒。
 
@@ -92,8 +92,21 @@
 | awaiting_analysis | 完成分析稿并登记 |
 | awaiting_edit | 依当前协作阶段完成样稿或整批改稿 |
 | ready_for_ingest / awaiting_compile | 按知识库参考完成成组归档／编译／实际发布 |
-| incomplete / failed | 保留结果、说明失败；需要重试时取得实际重试指令 |
+| incomplete / failed | 先查 `resume --task <task>`，有待听条目就续听。保留已交付成果和失败原因，实际重试前核对授权 |
 | completed / published | 核对实际交付或发布回执，说明未验证部分 |
+
+## 短视频工作台交接
+
+普通 `dy-…` 任务用 `resume --task <task>` 核对进度，再用 `show <task>` 读任务。下表字段取自相应命令的 JSON。相对路径按 `workspace` 解析，交接前核对文件和 SHA-256。
+
+| 需要的材料 | 现有入口 | 工作台读取 |
+|---|---|---|
+| 本地原片或已缓存的完整作品链接 | `direct '<路径或完整链接>' --cached-only` | `file`、`has_audio`、`duration`。缓存未命中先报告，按授权另取原片 |
+| 已登记的口播或校对 TXT | `show <task>` | `delivery.kind` 为 `spoken` 或 `review`，取 `delivery.file`、`sha256`、`numbers`、`complete` 和 `gaps`。纯正文可读 `recovery.working_content` 下对应的 `spoken` 或 `review` 数组中 `state=valid` 的单条文件 |
+| 分析 Markdown | `show <task>` | `analysis.file` 和 `analysis.sha256`，核对 `complete`、`gaps` 和 `stale` |
+| 原声校对字幕 | `export-srt <task> --reviewed --max-chars 14 --strip-end-punct` | `items[].number/file/sha256/check_cues`，核对 `skipped`、`gaps` 与 `timing`。拆行时间为估算，改写口播需按新录音另做字幕 |
+
+保留任务号、原序号和未覆盖项。部分交付可能返回非零退出码，仍要读取 JSON 核对已生成文件。只复制获准的成果和必要原片到工作台，保留原件，不传整个工作区、任务记录或个人知识库。导出不包含发布授权。
 
 ## 复用与导出
 
