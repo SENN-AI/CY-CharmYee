@@ -81,8 +81,8 @@ def attach(task_id, item_id, file, root):
         return _creator(task_id, item_id, file, root)
     with background.task_lock(task_id, root):
         task = workflow.load(task_id, root)
-        requests = {row['id']: row for row in task.get('listening', [])}
-        if item_id not in requests or task['status'] != 'needs_listening':
+        requests = {row['id']: row for row in workflow.pending_listening(task)}
+        if item_id not in requests:
             raise ValueError('该作品不在当前任务待听清单。')
         jobs = read_json(workflow.task_path(task_id, root).parent / 'jobs.json')
         job = next((j for j in jobs if j['id'] == item_id), None)
@@ -92,7 +92,9 @@ def attach(task_id, item_id, file, root):
         task['results'].append({**entry, 'number': job['number']})
         task['results'].sort(key=lambda row: row.get('number', 0))
         task['listening'] = list(requests.values())
-        if not requests:
+        if requests:
+            task['status'] = 'needs_listening'
+        else:
             task['status'] = 'incomplete' if workflow.coverage_gaps(task, root) else 'awaiting_review'
         workflow.save(task, root)
         workflow.generate_missing(task, root)

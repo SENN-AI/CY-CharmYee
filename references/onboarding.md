@@ -85,7 +85,7 @@ macOS 按[源码安装](../INSTALL.md#macos)处理。Windows 新装没有指定�
 & $dyRun welcome --acknowledge    # 英文可另加 --lang en
 ```
 
-`welcome` 返回简短的 `message`、`readiness` 和 `onboarding`，`welcome --full` 另含 11 组 `capabilities`。两者都不调用语音识别。目录来自 `assets/capabilities.json`，`revision` 增加后按新版本展示一次。安装前入口不可用时先读指南介绍，安装后再核对状态。
+`welcome` 返回简短的 `message`、`readiness` 和 `onboarding`。同版已展示时 `onboarding.due=false`，常规检查的 `tell_user` 为空，直接继续任务。用户主动询问时可读 `message`，或用 `welcome --full` 获取 11 组 `capabilities`。两者都不调用语音识别。目录来自 `assets/capabilities.json`，`revision` 增加后按新版本展示一次。安装前入口不可用时先读指南介绍，安装后再核对状态。
 
 `onboarding` 包含 `revision`、`due`、`guide_file`、`welcome_command`、相对工作目录的 `state_file` 和 `meaning`。`doctor`／`init` 也回传该状态；安装结果包含 `onboarding_reference`、`welcome_command`、`onboarding` 和 `next_action_for_agent`（某些提前失败阶段可能尚未取得本机状态）。仅在已于聊天实际展示介绍后执行 `--acknowledge`，它向工作目录 `.local/onboarding.json` 写入 `presented_revision`、时间和语言，表示介绍已展示，不代表理解、验收或授权；其他命令不会自动登记。
 

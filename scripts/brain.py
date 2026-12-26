@@ -55,7 +55,7 @@ def main() -> int:
         os.environ["PATH"] = str(links) + os.pathsep + os.environ.get("PATH", "")
     sys.dont_write_bytecode = True
     sys.path.insert(0, str(resource))
-    read_only = remaining[:1] == ['search'] and '--read-only' in remaining
+    read_only = remaining[:1] == ['resume'] or (remaining[:1] == ['search'] and '--read-only' in remaining)
     if remaining[:2] == ['decide', 'routes']:
         read_only = True
     if remaining[:1] == ['kb'] and remaining[1:2] in (

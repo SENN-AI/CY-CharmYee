@@ -391,6 +391,13 @@ def transcribe(job, task, root):
     return pending(job, media.materialize(job, root), root)
 
 
+def pending_listening(task: dict) -> list[dict]:
+    # A partial delivery marks the batch incomplete but keeps its verified listening queue.
+    if task.get('offline') or task.get('status') not in {'needs_listening', 'incomplete'}:
+        return []
+    return task.get('listening', [])
+
+
 def coverage_gaps(task: dict, root: Path = ROOT) -> list[dict]:
     """Include interrupted saved jobs even before a failure receipt was written."""
     gaps = copy.deepcopy(task.get('failures', []))
@@ -467,6 +474,10 @@ def _run(task_id: str, root: Path = ROOT, *, anonymous_only: bool = False,
     if task["status"] in {"publishing", "publication_unknown", "publish_failed", "ready_to_publish"}:
         from .vault import publish
         return publish(task_id, root=root)
+    run_dir = task_path(task_id, root).parent
+    saved = read_json(run_dir / 'jobs.json') if (run_dir / 'jobs.json').is_file() else []
+    if saved_scope and not saved and task.get('input_kind') != 'text':
+        raise ValueError('尚无已保存的作品范围，原记录已保留。请先核对来源和失败原因，确认重新获取后再用 run。')
     if anonymous_only:
         task['anonymous_only'] = True
     acquisition_stages = {'metadata', 'audio', 'video', 'acquisition'}
@@ -490,14 +501,18 @@ def _run(task_id: str, root: Path = ROOT, *, anonymous_only: bool = False,
             task.update(asr_engine='host', asr_profile='host-v1')
         task.pop('model_status', None)
         task.pop('tell_user', None)
-        run_dir = task_path(task_id, root).parent
-        saved = read_json(run_dir / 'jobs.json') if (run_dir / 'jobs.json').is_file() else []
-        if saved_scope and not saved:
-            raise ValueError('尚无已保存的作品范围，不能把重新发现来源当作恢复')
         jobs, pending, positions = [], [], []
         result_by_id = {item['id']: item for item in task.get('results', [])}
         for number, value in enumerate(task['inputs'], 1):
             try:
+                # Bind local cache lookup to the file selected at plan time. A replacement
+                # at the same path must never contribute its transcript to this task.
+                expected = task.get('input_fingerprints', {}).get(value)
+                if expected and not value.startswith(('http://', 'https://')):
+                    if not saved_scope or any(j.get('input_number', 1) == number for j in saved):
+                        jobs.append({**media.local_job(value, expected), 'input': value,
+                                     'input_number': number, 'input_item': 1})
+                    continue
                 if saved_scope:
                     jobs.extend(job for job in saved if job.get('input_number', 1) == number)
                     continue

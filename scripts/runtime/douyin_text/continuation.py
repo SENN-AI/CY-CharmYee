@@ -48,21 +48,35 @@ def document_summary(task, root):
     actions, gaps = [], workflow.coverage_gaps(task, root)
     reviewed = content.inspect_content(task, 'review', root)
     spoken = content.inspect_content(task, 'spoken', root)
-    originals_ok = True
+    originals = []
     if task.get('results'):
         try:
-            content.originals(task, root)
+            originals = content.originals(task, root)
         except (OSError, ValueError, KeyError) as exc:
-            originals_ok = False
             gaps.append({'stage': 'source', 'error': str(exc)})
             actions.append(_action('inspect_source_gaps', note='保留所有现有文件，先核对来源缺口'))
-    if not task.get('purpose') or not task.get('evidence'):
+    delivery = task.get('delivery', {})
+    if task.get('status') == 'needs_scope':
+        actions.append(_action('confirm_scope', note='先用 confirm 登记明确的作品范围，再运行任务'))
+    elif not task.get('purpose') or not task.get('evidence'):
         actions.append(_action('record_intent', note='沿用用户已明确给出的用途；仅目标不明时补问'))
     elif not task.get('results') and task.get('offline'):
         actions.append(_action('source_gaps', note='离线任务缺少可用文稿，不重新识别'))
     elif not task.get('results'):
         actions.append(_action('run_native', command=['run', task['id']], note='读取本任务授权；不携带重试授权'))
-    elif originals_ok:
+    elif (originals and task.get('purpose') == 'transcribe' and delivery.get('kind') == 'raw'
+          and not task.get('review')):
+        basis = [{'id': row['id'], 'sha256': source['output_sha256']['txt']}
+                 for row, source in zip(task['results'], originals)]
+        state = _file_state(delivery, root)
+        if state in {'edited', 'unavailable'}:
+            actions.append(_action('inspect_delivery', note='先核对原文交付文件，保留已有手改'))
+        elif (state != 'valid' or delivery.get('source_basis') != basis
+              or delivery.get('numbers') != content.numbers(task, root)
+              or delivery.get('gaps') != gaps or delivery.get('complete') != (not gaps)):
+            actions.append(_action('deliver', command=['deliver', task['id'], '--kind', 'raw'],
+                                   coverage='partial' if gaps else 'complete'))
+    elif originals:
         pending = [r for r in reviewed if r['state'] != 'valid']
         if pending:
             actions.append(_action('review_items', item_ids=[r['id'] for r in pending],
@@ -76,7 +90,6 @@ def document_summary(task, root):
         if purpose in ('rewrite', 'transcribe'):
             kind, rows = ('spoken', spoken) if purpose == 'rewrite' else ('review', reviewed)
             if rows and all(r['state'] == 'valid' for r in rows):
-                delivery = task.get('delivery', {})
                 basis = [{'id': r['id'], 'sha256': r['sha256']} for r in rows]
                 if (_file_state(delivery, root) != 'valid' or delivery.get('kind') != kind or
                         delivery.get('source_basis', basis) != basis):
@@ -92,13 +105,15 @@ def document_summary(task, root):
                                    note='读取当前归档和发布回执，按目标库入口续办，不重复发布'))
     jobs_file = workflow.task_path(task['id'], root).parent / 'jobs.json'
     jobs = read_json(jobs_file) if jobs_file.is_file() else []
-    awaiting = [item['id'] for item in task.get('listening', [])]
-    if awaiting and task.get('status') == 'needs_listening' and not task.get('offline'):
+    awaiting = [item['id'] for item in workflow.pending_listening(task)]
+    if awaiting:
         actions = [a for a in actions if a['action'] != 'run_native']
         actions.append(_action('listen', item_ids=awaiting, note='按 listening 清单听取原片，逐条用 attach 登记'))
-    elif jobs and not task.get('offline'):
+    elif jobs and not task.get('offline') and task.get('status') != 'needs_scope':
         actions = [a for a in actions if a['action'] != 'run_native']
-        if gaps or not task.get('results'):
+        # Missing pages and failed discovery have no saved job to retry.
+        registered = {item['id'] for item in task.get('results', [])}
+        if any(job['id'] not in registered for job in jobs):
             actions.append(_action('resume_saved_items', command=['run', task['id'], '--saved-scope'],
                 note='只处理已保存作品；沿用实际授权与缓存，不重扫主页。缺少身份的条目保留缺口'))
     if gaps:

@@ -64,6 +64,20 @@ class OnboardingTests(WorkspaceCase):
         self.assertLess(len(shown['message']), 160)
         self.assertFalse(isolated.exists())
 
+    def test_returning_user_can_check_readiness_without_repeating_the_intro(self):
+        def invoke(*args):
+            return json.loads(subprocess.check_output(
+                [sys.executable, '-B', '-X', 'utf8', SKILL_ROOT / 'scripts/brain.py',
+                 '--workspace', self.root, 'welcome', *args], timeout=20))
+
+        self.assertIn('你好，我是承意', invoke()['tell_user'])
+        invoke('--acknowledge')
+        again = invoke()
+        self.assertFalse(again['onboarding']['due'])
+        self.assertEqual('', again['tell_user'])
+        self.assertIn('你好，我是承意', again['message'])
+        self.assertIn('你好，我是承意', invoke('--full')['tell_user'])
+
     def test_bilingual_catalog_and_welcome_include_search_and_decisions(self):
         catalog = onboarding.catalog()
         expected_ids = {'transcribe', 'analyze', 'download', 'rewrite', 'export',

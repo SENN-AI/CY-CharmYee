@@ -233,6 +233,10 @@ class ContinuationTests(WorkspaceCase):
         self.assertEqual(original_ids, [x['id'] for x in resumed['results']])
         self.assertEqual('incomplete', resumed['status'])
         self.assertIn('分页', resumed['failures'][0]['error'])
+        recovery = continuation.resume(task_id=task['id'], root=self.root)['recovery']
+        actions = {a['action'] for a in recovery['next_actions']}
+        self.assertIn('resolve_gaps', actions)
+        self.assertNotIn('resume_saved_items', actions)
 
     def test_missing_native_record_is_reported_without_losing_independent_work(self):
         native = self.text_task()

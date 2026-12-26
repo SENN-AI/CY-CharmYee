@@ -132,14 +132,20 @@ def error_result(exc: Exception, command: str = '') -> dict:
 def tell_user(result: dict, *, command: str = '', update_notice: str = '', root: Path = ROOT) -> dict:
     own = result.get('tell_user')
     if not isinstance(own, str) or not own.strip():
-        if result.get('error') or result.get('status') in {'error', 'failed', 'incomplete', 'publish_failed', 'publication_unknown'}:
+        if result.get('status') in {'needs_listening', 'incomplete'} and result.get('listening'):
+            own = f"有 {len(result['listening'])} 条原片待听写。"
+            if result.get('failures'):
+                own += '另有素材未成功，已保留失败记录。'
+        elif result.get('error') or result.get('status') in {'error', 'failed', 'incomplete', 'publish_failed', 'publication_unknown'}:
             own = '这次处理未全部完成，请查看返回的 error 或 failures，处理原因后再续做。'
         else:
             status = str(result.get('status') or '')
             # A stored question is stale once its task has moved past waiting for the answer.
-            keys = ('hint', 'message', 'next') + (('question',) if not status or status.startswith('needs_') else ())
+            keys = ('hint', 'message', 'next') + (('question',) if status in {'', 'needs_intent'} else ())
             own = next((result[key] for key in keys if isinstance(result.get(key), str) and result[key].strip()), '')
     if not result.get('error') and not result.get('tell_user') and (
+            (command == 'welcome' and result.get('onboarding', {}).get('due') is False
+             and not result.get('capabilities')) or
             (command == 'kb context' and result.get('status') == 'not_enabled') or
             (command == 'doctor' and result.get('status') == 'environment_ready')):
         own = ''
